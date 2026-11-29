@@ -1,0 +1,332 @@
+From 5ed452daf581e72a5a59fabafe777965397829cc Mon Sep 17 00:00:00 2001
+From: LuMiSxh <76248448+LuMiSxh@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 14:33:40 +0100
+Subject: [PATCH 4/4] kk: recycle freed BOs in a device cache
+
+Creating and destroying a heap changes the device residency set on almost every submit, which faults the kernel GPU driver while earlier command buffers are still being prepared. Keep freed heap BOs of up to 64 MB in an exact-size cache of up to 256 MB, with their residency entries, and reuse them before checking the allocation cap. Imported BOs are never cached.
+---
+ src/kosmickrisp/vulkan/kk_bo.c     | 145 +++++++++++++++++++++++++++++
+ src/kosmickrisp/vulkan/kk_bo.h     |  27 ++++++
+ src/kosmickrisp/vulkan/kk_device.c |   4 +
+ src/kosmickrisp/vulkan/kk_device.h |   3 +
+ src/kosmickrisp/vulkan/kk_trace.c  |  12 +++
+ src/kosmickrisp/vulkan/kk_trace.h  |   2 +
+ 6 files changed, 193 insertions(+)
+
+diff --git a/src/kosmickrisp/vulkan/kk_bo.c b/src/kosmickrisp/vulkan/kk_bo.c
+index 820ed7c5..55ffdeb9 100644
+--- a/src/kosmickrisp/vulkan/kk_bo.c
++++ b/src/kosmickrisp/vulkan/kk_bo.c
+@@ -19,6 +19,131 @@
+ #include <mach/mach_vm.h>
+ #endif /* DETECT_OS_APPLE */
+ 
++/* BOs above this size are destroyed instead of cached. */
++#define KK_BO_CACHE_MAX_BO_BYTES (64ull * 1024 * 1024)
++
++/* Cached bytes over this cap evict the oldest BOs. */
++#define KK_BO_CACHE_MAX_BYTES (256ull * 1024 * 1024)
++
++void
++kk_bo_cache_init(struct kk_bo_cache *cache)
++{
++   simple_mtx_init(&cache->mutex, mtx_plain);
++   cache->buckets = _mesa_hash_table_u64_create(NULL);
++   list_inithead(&cache->age);
++   cache->bytes = 0u;
++}
++
++static void kk_bo_destroy(struct kk_device *dev, struct kk_bo *bo);
++
++/* Removes the BO from both lists and frees its bucket when it empties. */
++static void
++kk_bo_cache_unlink_locked(struct kk_bo_cache *cache, struct kk_bo *bo)
++{
++   struct list_head *bucket =
++      _mesa_hash_table_u64_search(cache->buckets, bo->size_B);
++
++   list_del(&bo->bucket_link);
++   list_del(&bo->age_link);
++   cache->bytes -= bo->size_B;
++
++   if (list_is_empty(bucket)) {
++      _mesa_hash_table_u64_remove(cache->buckets, bo->size_B);
++      FREE(bucket);
++   }
++}
++
++/* Takes a cached BO of exactly size_B whose address fits align_B. */
++static struct kk_bo *
++kk_bo_cache_take(struct kk_bo_cache *cache, uint64_t size_B, uint64_t align_B)
++{
++   struct kk_bo *found = NULL;
++
++   simple_mtx_lock(&cache->mutex);
++   struct list_head *bucket = _mesa_hash_table_u64_search(cache->buckets, size_B);
++   if (bucket != NULL) {
++      list_for_each_entry(struct kk_bo, bo, bucket, bucket_link) {
++         if (bo->gpu % align_B == 0) {
++            found = bo;
++            break;
++         }
++      }
++   }
++   if (found != NULL)
++      kk_bo_cache_unlink_locked(cache, found);
++   simple_mtx_unlock(&cache->mutex);
++
++   return found;
++}
++
++static bool
++kk_bo_is_cacheable(const struct kk_bo *bo)
++{
++   return bo->mtl_handle != NULL && bo->site != KK_BO_SITE_IMPORT &&
++          bo->size_B <= KK_BO_CACHE_MAX_BO_BYTES;
++}
++
++/* Returns false when the BO could not be added. */
++static bool
++kk_bo_cache_add_locked(struct kk_bo_cache *cache, struct kk_bo *bo)
++{
++   struct list_head *bucket =
++      _mesa_hash_table_u64_search(cache->buckets, bo->size_B);
++   if (bucket == NULL) {
++      bucket = MALLOC(sizeof(*bucket));
++      if (bucket == NULL)
++         return false;
++      list_inithead(bucket);
++      _mesa_hash_table_u64_insert(cache->buckets, bo->size_B, bucket);
++   }
++
++   list_addtail(&bo->bucket_link, bucket);
++   list_addtail(&bo->age_link, &cache->age);
++   cache->bytes += bo->size_B;
++   return true;
++}
++
++static void
++kk_bo_cache_put(struct kk_device *dev, struct kk_bo *bo)
++{
++   struct kk_bo_cache *cache = &dev->bo_cache;
++   struct list_head evicted;
++   list_inithead(&evicted);
++
++   simple_mtx_lock(&cache->mutex);
++   const bool added = kk_bo_cache_add_locked(cache, bo);
++   while (added && cache->bytes > KK_BO_CACHE_MAX_BYTES) {
++      struct kk_bo *oldest =
++         list_first_entry(&cache->age, struct kk_bo, age_link);
++      kk_bo_cache_unlink_locked(cache, oldest);
++      list_addtail(&oldest->age_link, &evicted);
++   }
++   simple_mtx_unlock(&cache->mutex);
++
++   if (!added)
++      kk_bo_destroy(dev, bo);
++
++   /* Destroying changes the residency set, so do it outside the cache lock. */
++   list_for_each_entry_safe(struct kk_bo, victim, &evicted, age_link) {
++      list_del(&victim->age_link);
++      if (kk_trace_enabled(dev))
++         kk_trace_bo_cache_evict(victim->size_B);
++      kk_bo_destroy(dev, victim);
++   }
++}
++
++void
++kk_bo_cache_fini(struct kk_device *dev, struct kk_bo_cache *cache)
++{
++   list_for_each_entry_safe(struct kk_bo, bo, &cache->age, age_link) {
++      kk_bo_cache_unlink_locked(cache, bo);
++      kk_bo_destroy(dev, bo);
++   }
++
++   _mesa_hash_table_u64_destroy(cache->buckets);
++   simple_mtx_destroy(&cache->mutex);
++}
++
+ VkResult
+ kk_alloc_bo(struct kk_device *dev, struct vk_object_base *log_obj,
+             enum kk_bo_site site, uint64_t size_B, uint64_t align_B,
+@@ -42,6 +167,17 @@ kk_alloc_bo(struct kk_device *dev, struct vk_object_base *log_obj,
+ 
+    size_B = align64(size_B, minimum_alignment);
+ 
++   /* A cached BO is already counted by Metal, so it skips the cap below. */
++   struct kk_bo *cached =
++      kk_bo_cache_take(&dev->bo_cache, size_B, minimum_alignment);
++   if (cached != NULL) {
++      cached->site = site;
++      if (kk_trace_enabled(dev))
++         kk_trace_bo_reuse(site, size_B);
++      *bo_out = cached;
++      return VK_SUCCESS;
++   }
++
+    /* KK_WORKAROUND_20 */
+    if (!(pdev->settings.disabled_workarounds & BITFIELD64_BIT(20))) {
+       uint64_t budget =
+@@ -102,6 +238,15 @@ fail_heap:
+ 
+ void
+ kk_destroy_bo(struct kk_device *dev, struct kk_bo *bo)
++{
++   if (kk_bo_is_cacheable(bo))
++      kk_bo_cache_put(dev, bo);
++   else
++      kk_bo_destroy(dev, bo);
++}
++
++static void
++kk_bo_destroy(struct kk_device *dev, struct kk_bo *bo)
+ {
+    /* We may only have a mapped buffer, for example if the memory was imported
+     * from a host pointer */
+diff --git a/src/kosmickrisp/vulkan/kk_bo.h b/src/kosmickrisp/vulkan/kk_bo.h
+index fb67db6c..3d8a7cbc 100644
+--- a/src/kosmickrisp/vulkan/kk_bo.h
++++ b/src/kosmickrisp/vulkan/kk_bo.h
+@@ -11,6 +11,10 @@
+ 
+ #include "vulkan/vulkan_core.h"
+ 
++#include "util/hash_table.h"
++#include "util/list.h"
++#include "util/simple_mtx.h"
++
+ #include <inttypes.h>
+ #include <stdbool.h>
+ 
+@@ -31,6 +35,10 @@ enum kk_bo_site {
+ };
+ 
+ struct kk_bo {
++   /* Links in kk_bo_cache while the BO is cached. */
++   struct list_head bucket_link;
++   struct list_head age_link;
++
+    enum kk_bo_site site;
+    mtl_heap *mtl_handle;
+    mtl_buffer *map;
+@@ -39,6 +47,20 @@ struct kk_bo {
+    void *cpu;    // CPU address
+ };
+ 
++/* Recycles freed heap BOs. Creating and destroying a heap changes the device
++ * residency set, which the kernel GPU driver does not tolerate at the rate a
++ * frame loop does it. A cached BO stays in the residency set. */
++struct kk_bo_cache {
++   simple_mtx_t mutex;
++
++   /* BO size in bytes to struct list_head of BOs of that size. */
++   struct hash_table_u64 *buckets;
++
++   /* All cached BOs, oldest first. */
++   struct list_head age;
++   uint64_t bytes;
++};
++
+ struct kk_ptr {
+    void *cpu;
+    uint64_t gpu;
+@@ -52,8 +74,13 @@ VkResult kk_alloc_bo(struct kk_device *dev, struct vk_object_base *log_obj,
+                      enum kk_bo_site site, uint64_t size_B, uint64_t align_B,
+                      struct kk_bo **bo_out);
+ 
++/* Caches the BO for reuse when it is a recyclable heap BO. */
+ void kk_destroy_bo(struct kk_device *dev, struct kk_bo *bo);
+ 
++void kk_bo_cache_init(struct kk_bo_cache *cache);
++/* Destroys every cached BO. */
++void kk_bo_cache_fini(struct kk_device *dev, struct kk_bo_cache *cache);
++
+ VkResult kk_bo_map_placed(struct kk_device *dev, struct kk_bo *bo, void **addr);
+ VkResult kk_bo_unmap(struct kk_device *dev, struct kk_bo *bo, void *addr,
+                      bool reserved);
+diff --git a/src/kosmickrisp/vulkan/kk_device.c b/src/kosmickrisp/vulkan/kk_device.c
+index 2a57a3d6..d78da99d 100644
+--- a/src/kosmickrisp/vulkan/kk_device.c
++++ b/src/kosmickrisp/vulkan/kk_device.c
+@@ -306,6 +306,7 @@ kk_CreateDevice(VkPhysicalDevice physicalDevice,
+    dev->residency_set.handle = mtl_new_residency_set(dev->mtl_handle);
+    if (dev->residency_set.handle == NULL)
+       goto fail_compiler;
++   kk_bo_cache_init(&dev->bo_cache);
+ 
+    if (pCreateInfo->queueCreateInfoCount > 0) {
+       result =
+@@ -353,6 +354,7 @@ fail_mem_cache:
+       dev->has_queue = false;
+    }
+ fail_vab_memory:
++   kk_bo_cache_fini(dev, &dev->bo_cache);
+    mtl_release(dev->residency_set.handle);
+    simple_mtx_destroy(&dev->residency_set.mutex);
+ fail_compiler:
+@@ -393,6 +395,8 @@ kk_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
+       dev->has_queue = false;
+    }
+ 
++   kk_bo_cache_fini(dev, &dev->bo_cache);
++
+    /* Release the residency set last once all BOs are released. */
+    mtl_release(dev->residency_set.handle);
+    simple_mtx_destroy(&dev->residency_set.mutex);
+diff --git a/src/kosmickrisp/vulkan/kk_device.h b/src/kosmickrisp/vulkan/kk_device.h
+index 47584ec8..322353ba 100644
+--- a/src/kosmickrisp/vulkan/kk_device.h
++++ b/src/kosmickrisp/vulkan/kk_device.h
+@@ -10,6 +10,7 @@
+ 
+ #include "kk_private.h"
+ 
++#include "kk_bo.h"
+ #include "kk_query_table.h"
+ #include "kk_queue.h"
+ 
+@@ -95,6 +96,8 @@ struct kk_device {
+     * recording as required by Metal. */
+    struct kk_residency_set residency_set;
+ 
++   struct kk_bo_cache bo_cache;
++
+    struct kk_precompiled_cache precompiled_cache;
+ 
+    bool has_queue;
+diff --git a/src/kosmickrisp/vulkan/kk_trace.c b/src/kosmickrisp/vulkan/kk_trace.c
+index d58fb52d..0222b8d9 100644
+--- a/src/kosmickrisp/vulkan/kk_trace.c
++++ b/src/kosmickrisp/vulkan/kk_trace.c
+@@ -90,6 +90,18 @@ kk_trace_bo(struct kk_device *dev, enum kk_trace_bo_event event,
+               mtl_device_recommended_max_working_set_size(dev->mtl_handle));
+ }
+ 
++void
++kk_trace_bo_reuse(enum kk_bo_site site, uint64_t size_B)
++{
++   trace_line("bo-reuse site=%s size=%" PRIu64, site_name(site), size_B);
++}
++
++void
++kk_trace_bo_cache_evict(uint64_t size_B)
++{
++   trace_line("bo-cache-evict size=%" PRIu64, size_B);
++}
++
+ void
+ kk_trace_cap_rejection(uint64_t size_B, uint64_t used_B, uint64_t limit_B)
+ {
+diff --git a/src/kosmickrisp/vulkan/kk_trace.h b/src/kosmickrisp/vulkan/kk_trace.h
+index a52897a8..922828d9 100644
+--- a/src/kosmickrisp/vulkan/kk_trace.h
++++ b/src/kosmickrisp/vulkan/kk_trace.h
+@@ -33,6 +33,8 @@ kk_trace_enabled(const struct kk_device *dev)
+ 
+ void kk_trace_bo(struct kk_device *dev, enum kk_trace_bo_event event,
+                  enum kk_bo_site site, const char *kind, uint64_t size_B);
++void kk_trace_bo_reuse(enum kk_bo_site site, uint64_t size_B);
++void kk_trace_bo_cache_evict(uint64_t size_B);
+ void kk_trace_cap_rejection(uint64_t size_B, uint64_t used_B, uint64_t limit_B);
+ void kk_trace_commit(struct kk_device *dev);
+ void kk_trace_submit(const struct kk_queue *queue,

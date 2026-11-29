@@ -1,0 +1,25 @@
+From 0d100b16256b9cf98686113f7c1411e4d00c3662 Mon Sep 17 00:00:00 2001
+From: LuMiSxh <76248448+LuMiSxh@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 14:11:38 +0100
+Subject: [PATCH 1/4] kk: keep the allocation cap on macOS 27
+
+KK_WORKAROUND_20 rejects allocations that would exceed 95% of
+recommendedMaxWorkingSetSize. The macOS 27 block disabled it. Keep it on
+so an oversized allocation fails with VK_ERROR_OUT_OF_DEVICE_MEMORY
+instead of reaching the kernel GPU driver.
+---
+ src/kosmickrisp/vulkan/kk_physical_device.c | 1 -
+ 1 file changed, 1 deletion(-)
+
+diff --git a/src/kosmickrisp/vulkan/kk_physical_device.c b/src/kosmickrisp/vulkan/kk_physical_device.c
+index a6e4a1ca..fd1ce649 100644
+--- a/src/kosmickrisp/vulkan/kk_physical_device.c
++++ b/src/kosmickrisp/vulkan/kk_physical_device.c
+@@ -1134,7 +1134,6 @@ kk_parse_environment_options(struct kk_physical_device *pdev)
+       settings->disabled_workarounds |= BITFIELD64_BIT(11);
+       settings->disabled_workarounds |= BITFIELD64_BIT(12);
+       settings->disabled_workarounds |= BITFIELD64_BIT(18);
+-      settings->disabled_workarounds |= BITFIELD64_BIT(20);
+    }
+    /* M5 only workarounds */
+    if (pdev->info.gpu_apple_family >= 10) {
