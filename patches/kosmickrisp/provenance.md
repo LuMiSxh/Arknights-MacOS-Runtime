@@ -6,7 +6,8 @@
 - Mesa commit: `6faf5977d56fb4d7b859a6047590e30b2573f811` (`main`, "nvk: Fix alignment for
   GetDeviceBufferMemoryRequirements()")
 - License: MIT, matching the SPDX headers of the modified files and the new `kk_trace.c`
-  and `kk_trace.h`, and the new `kk_hang.c` and `kk_hang.h`
+  and `kk_trace.h`, and the new `kk_hang.c`, `kk_hang.h`, `kk_hang_probe.c`, and
+  `kk_hang_probe.h`
 
 `runtime.lock.json` does not carry this pin. Its source components are fixed to `wine`,
 `dxmt`, and `fex`.
@@ -18,9 +19,9 @@ only runs there. The installed driver lives outside the runtime lanes.
 
 Original runtime changes by the runtime maintainers. They are not ported from another
 project. The patches come from the `kk-endfield` branch of a local Mesa clone through
-`git format-patch`. Patches 0006 to 0008 come from commits `367033fb`, `83478130`, and
-`78daebc3` on top of `d14eb82c`. The series applies cleanly to the pin and yields the same
-tree as `kk-endfield`.
+`git format-patch`. Patches 0006 to 0009 come from commits `857a5316`, `15d71b98`,
+`dc81237d`, and `d502897f` on top of `d14eb82c`. The series applies cleanly to the pin and
+yields the same tree as `kk-endfield`.
 
 ## Missing integration
 

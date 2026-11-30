@@ -14,13 +14,14 @@ Mesa pin: `6faf5977d56fb4d7b859a6047590e30b2573f811` (`main`). See
 | 0003 | `0003-kk-add-opt-in-event-tracing-for-kernel-GPU-driver-fa.patch` | Trace memory, residency, submit, and completion events | `LMISXH_AKMOCL_KK_TRACE` | off |
 | 0004 | `0004-kk-recycle-freed-BOs-in-a-device-cache.patch` | Reuse freed BOs from a device cache | not applicable | always on |
 | 0005 | `0005-kk-attach-residency-sets-per-command-buffer.patch` | Attach residency sets to command buffers, never to the queue | not applicable | always on |
-| 0006 | `0006-wsi-metal-refcount-layer-residency-attaches-and-trac.patch` | Count layer residency attaches; trace layer sets | `LMISXH_AKMOCL_KK_DRAWABLE_RESIDENCY`, `LMISXH_AKMOCL_KK_TRACE` | layer set not attached |
-| 0007 | `0007-kk-bound-frame-latency-handle-device-loss-and-trace-.patch` | Drawable residency, queue residency, frame cap, device-lost handling, commit tracing | `LMISXH_AKMOCL_KK_DRAWABLE_RESIDENCY`, `LMISXH_AKMOCL_KK_RESIDENCY`, `LMISXH_AKMOCL_KK_MAX_FRAME_LATENCY`, `LMISXH_AKMOCL_KK_DEBUG_LOSE_AFTER` | `cmdbuf`, `queue`, 1, off |
-| 0008 | `0008-kk-add-GPU-hang-tooling.patch` | Find the hanging encoder and shader | `LMISXH_AKMOCL_KK_TRACE` plus the variables under Debugging | off |
+| 0006 | `0006-kk-give-workgroup-barriers-device-scope-when-NIR-ask.patch` | Give workgroup barriers device scope when NIR asks for it | not applicable | always on |
+| 0007 | `0007-wsi-metal-refcount-layer-residency-attaches-and-trac.patch` | Count layer residency attaches; trace layer sets | `LMISXH_AKMOCL_KK_DRAWABLE_RESIDENCY`, `LMISXH_AKMOCL_KK_TRACE` | layer set not attached |
+| 0008 | `0008-kk-bound-frame-latency-handle-device-loss-and-trace-.patch` | Drawable residency, frame cap, device-lost handling, commit tracing | `LMISXH_AKMOCL_KK_DRAWABLE_RESIDENCY`, `LMISXH_AKMOCL_KK_MAX_FRAME_LATENCY`, `LMISXH_AKMOCL_KK_DEBUG_LOSE_AFTER` | `cmdbuf`, 1, off |
+| 0009 | `0009-kk-add-GPU-hang-tooling.patch` | Find the hanging encoder and shader | `LMISXH_AKMOCL_KK_TRACE` plus the variables under Debugging | off |
 
-Patches 0001 to 0005 are fixes for the residency fault. Patch 0006 is a fix. Patch 0007 mixes
-fixes, one experiment (queue residency), and diagnostics. Patch 0008 is a diagnostic. The
-README labels each part below.
+Patches 0001 to 0005 and 0007 are fixes for the residency fault. Patch 0006 fixes the GPU
+hang in Arknights: Endfield. Patch 0008 mixes fixes, one experiment (the frame cap), and
+diagnostics. Patch 0009 is a diagnostic. The README labels each part below.
 
 ## 0001 Allocation cap
 
@@ -109,7 +110,24 @@ ends is not in that command buffer's set.
 A Metal residency set retains its allocations. A freed BO stays alive until every set that
 held it is rebuilt or destroyed.
 
-## 0006 Layer residency refcount
+## 0006 Device scope barriers
+
+Metal has no barrier that orders memory across threadgroups. `threadgroup_barrier()` and
+`simdgroup_barrier()` order memory only at their own scope. NIR can ask for more: a barrier
+with workgroup or subgroup execution scope and device or queue family memory scope.
+`nir_to_msl.c` dropped the device scope and emitted only the Metal barrier.
+
+A shader that passes work between threadgroups through a storage buffer then never sees the
+writes of the other group. In Arknights: Endfield, a work queue kernel spun on empty slots
+and hung the GPU. See the investigation log.
+
+The patch emits `atomic_thread_fence(<modes>, memory_order_seq_cst,
+thread_scope_device)` before and after such a barrier. The modes are the global, storage
+buffer, and image modes of the barrier. A barrier with no such mode gets no fence. The patch
+is always on and has no switch. It touches only `nir_to_msl.c`, so it applies right after
+the base fixes.
+
+## 0007 Layer residency refcount
 
 A `CAMetalLayer` has one residency set. All swapchains of the layer share it. On
 `oldSwapchain` recreation, Mesa creates the new swapchain before it destroys the old one.
@@ -121,21 +139,15 @@ Attaching the layer set at all needs `LMISXH_AKMOCL_KK_DRAWABLE_RESIDENCY=layer`
 trace on, it logs `drawable-acquire`, `drawable-present`, `layer-residency-attach`,
 `layer-residency-detach`, and `submit-layer`. This patch is a fix and a diagnostic.
 
-## 0007 Drawable residency, frame cap, device loss, commit trace
+## 0008 Drawable residency, frame cap, device loss, commit trace
 
-The patch combines six changes. They share too many hunks to split. Each is labeled.
+The patch combines five changes. They share too many hunks to split. Each is labeled.
 
 **Drawable residency (fix).** Core Animation mutates the layer residency set while earlier
 command buffers are in flight. Each command buffer now makes its own drawable texture
 resident through a private set, committed before the command buffer ends. Nothing changes the
 set afterwards. `LMISXH_AKMOCL_KK_DRAWABLE_RESIDENCY=cmdbuf` is the default. `layer` restores
-the layer set. Patch 0006 and this change together stopped the WindowServer freezes.
-
-**Queue residency (experiment, not helping).** `LMISXH_AKMOCL_KK_RESIDENCY=queue` is the
-default. One device set holds every BO and stays attached to the queue. It changes only when
-a command buffer commits. A freed BO leaves the set once no earlier command buffer is in
-flight. `cmdbuf` restores the per-command-buffer pools of patch 0005. The mode did not change
-the outcome. It is a candidate to drop.
+the layer set. Patch 0007 and this change together stopped the WindowServer freezes.
 
 **Frame-latency cap (experiment).** `LMISXH_AKMOCL_KK_MAX_FRAME_LATENCY` limits how many
 presented frames may be incomplete. The default is 1. `0` disables the cap. Acquire waits at
@@ -156,13 +168,14 @@ submits. It needs `LMISXH_AKMOCL_KK_TRACE=1`.
 `frame-present`, `frame-latency-wait`, and `frame-latency-timeout` come from WSI. The
 `device-lost` line now carries a reason string, and `debug-forced` marks a forced loss.
 
-## 0008 GPU hang tooling
+## 0009 GPU hang tooling
 
 The patch adds `kk_hang`. It records an encoder ledger for each command buffer: type,
 pipeline, shader hashes, draw and dispatch counts, and the largest grid. It labels Metal
 encoders and dumps the ledger of every commit in flight, and of the last completed commit,
-on a loss. It can write GPU breadcrumbs, dump shaders, and skip draws by shader or pipeline
-hash. All tools are diagnostics. See Debugging.
+on a loss. It can write GPU breadcrumbs, read back indirect dispatch sizes, dump shaders,
+skip draws by shader or pipeline hash, and probe one work queue kernel. All tools are
+diagnostics. They are off by default and cost nothing then. See Debugging.
 
 ## Debugging
 
@@ -172,7 +185,8 @@ All tools are off unless their variable is set. The ledger and breadcrumbs need
 | Variable | Effect |
 | -------- | ------ |
 | `LMISXH_AKMOCL_KK_BREADCRUMBS=1` | The GPU writes a marker after each finished encoder. |
-| `LMISXH_AKMOCL_KK_BREADCRUMBS=draw` | Also writes one marker per compute dispatch. Render draws get no marker. It adds barriers and serializes dispatches. |
+| `LMISXH_AKMOCL_KK_BREADCRUMBS=draw` | Also writes one marker per compute dispatch. Render draws get no marker. It adds barriers and serializes dispatches. It also copies the group counts of each indirect dispatch on the GPU. The ledger prints them as `hang-ledger-indirect` lines with the flag `ok`, `ZERO`, or `HUGE`. |
+| `LMISXH_AKMOCL_KK_PROBE_SHADER=<hex>` | Injects counters into the compute kernel with this MSL hash. It prints `probe`, `probe-groups`, and `probe-group` lines with loop passes, valid loads, and empty slot loads for each dispatch and threadgroup. It needs `LMISXH_AKMOCL_KK_TRACE=1`. It fits only the work queue kernel `cs:a4d6ecae71cb1b11` of Arknights: Endfield. Any other kernel prints `probe-inject-failed`. |
 | `LMISXH_AKMOCL_KK_SHADER_DUMP=<dir>` | Writes `<hash>.metal`, `<hash>.nir.txt`, and `<hash>.json` per shader, and `pipeline-<hash>.json` per pipeline. It keeps existing files. |
 | `LMISXH_AKMOCL_KK_SKIP_SHADERS=<hex>,...` | Drops draws and dispatches that use a listed shader hash. |
 | `LMISXH_AKMOCL_KK_SKIP_PIPELINES=<hex>,...` | Drops them by pipeline hash. It prints `skip-draw` once per pipeline. |
@@ -201,21 +215,35 @@ MTL4 has no encoder execution status. The classic command buffer offers
 `MTLCommandBufferEncoderInfo`, so the ledger and breadcrumbs replace it.
 `MTL_SHADER_VALIDATION` and `MTL_DEBUG_LAYER` on MTL4 queues are untested on macOS 27.
 
-## Investigation log (2026-11-29)
+## Investigation log
+
+### 2026-11-29
 
 1. The kernel prepare fault was off by exactly one drawable. It had two causes. The layer set
    was detached on swapchain recreation, and Core Animation mutated the layer set in flight.
-   Patches 0006 and 0007 (drawable residency) fix both. The WindowServer freezes stopped.
+   Patches 0007 and 0008 (drawable residency) fix both. The WindowServer freezes stopped.
 2. The game then reached gameplay for 2 to 3 frames.
 3. The memory-pressure theory was rejected. DXMT runs under equal pressure.
-4. Queue residency did not change the outcome. Frame-latency capping did not either.
-5. Current blocker: a GPU hang. The kernel logs `AGX: Channel error 2`. Metal then reports
+4. Frame-latency capping did not change the outcome.
+5. A GPU hang remained. The kernel logs `AGX: Channel error 2`. Metal then reports
    `kIOGPUCommandBufferCallbackErrorTimeout` after about 15.5 s. The device is lost.
-6. Patch 0008 exists to find the hanging encoder and shader.
+6. Patch 0009 exists to find the hanging encoder and shader.
 
-Experimental switches are candidates to drop once the hang is fixed: queue residency, the
-frame-latency cap, and the forced loss. The other trace events and hang tools are
-diagnostics, and a release build can drop them too.
+### 2026-11-30
+
+1. A residency set attached to the queue races command buffer preparation. The kernel
+   `IOGPUCommandDescriptor::prepare` faults on a half-applied set commit. The per-command-buffer
+   sets of patch 0005 are safe. The queue mode is removed from patch 0008.
+2. The hang ledger and probe named the kernel `cs:a4d6ecae71cb1b11`. It is a work queue that
+   threadgroups share through a storage buffer.
+3. The probe counted 727 million loads of empty slots against 402 loads of valid slots. The
+   threadgroups spun on writes that no other group could make visible.
+4. Root cause: `nir_to_msl.c` dropped the device memory scope of workgroup barriers, so only
+   threadgroup memory was ordered. Patch 0006 adds the device scope fence.
+5. Arknights: Endfield now runs on Vulkan through this driver.
+
+The frame-latency cap and the forced loss are candidates to drop. The other trace events and
+hang tools are diagnostics, and a release build can drop them too.
 
 ## Apply and build
 

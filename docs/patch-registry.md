@@ -111,8 +111,18 @@ These patches target Mesa `6faf5977d56fb4d7b859a6047590e30b2573f811`. They are n
 - Manual gate: A game session reaches its first frame with `complete status=ok` lines, no kernel GPU driver fault (`IOGPUCommandDescriptor::prepare`), and no WindowServer freeze
 - Removal: Drop when the kernel GPU driver accepts changes to a queue residency set, or upstream attaches sets per command buffer
 
+- ID: `kk-device-scope-barriers`
+- File: `patches/kosmickrisp/0006-kk-give-workgroup-barriers-device-scope-when-NIR-ask.patch`
+- Source/author: Original runtime change
+- License: MIT (Mesa)
+- Gate: Always on
+- Inactive behavior: Not applicable
+- Automated gate: Clean `git am`; Mesa build; `vkcube` renders with no error line
+- Manual gate: Arknights: Endfield runs on Vulkan with no GPU hang; shader `cs:a4d6ecae71cb1b11` completes
+- Removal: Drop when upstream KosmicKrisp emits device scope fences for workgroup barriers
+
 - ID: `kk-wsi-layer-residency-refcount`
-- File: `patches/kosmickrisp/0006-wsi-metal-refcount-layer-residency-attaches-and-trac.patch`
+- File: `patches/kosmickrisp/0007-wsi-metal-refcount-layer-residency-attaches-and-trac.patch`
 - Source/author: Original runtime change
 - License: MIT (Mesa)
 - Gate: Always on; attaching the layer set needs `LMISXH_AKMOCL_KK_DRAWABLE_RESIDENCY=layer`; the layer trace events use `LMISXH_AKMOCL_KK_TRACE`
@@ -122,21 +132,21 @@ These patches target Mesa `6faf5977d56fb4d7b859a6047590e30b2573f811`. They are n
 - Removal: Drop when upstream counts shared layer set attaches
 
 - ID: `kk-drawable-residency-frame-cap-device-loss`
-- File: `patches/kosmickrisp/0007-kk-bound-frame-latency-handle-device-loss-and-trace-.patch`
+- File: `patches/kosmickrisp/0008-kk-bound-frame-latency-handle-device-loss-and-trace-.patch`
 - Source/author: Original runtime change
 - License: MIT (Mesa)
-- Gate: Always on; `LMISXH_AKMOCL_KK_DRAWABLE_RESIDENCY` (`cmdbuf` default), `LMISXH_AKMOCL_KK_RESIDENCY` (`queue` default), `LMISXH_AKMOCL_KK_MAX_FRAME_LATENCY` (1 default, 0 off), `LMISXH_AKMOCL_KK_DEBUG_LOSE_AFTER` (off, needs `LMISXH_AKMOCL_KK_TRACE`)
-- Inactive behavior: `layer`, `cmdbuf`, or 0 restore the earlier behavior of each switch
+- Gate: Always on; `LMISXH_AKMOCL_KK_DRAWABLE_RESIDENCY` (`cmdbuf` default), `LMISXH_AKMOCL_KK_MAX_FRAME_LATENCY` (1 default, 0 off), `LMISXH_AKMOCL_KK_DEBUG_LOSE_AFTER` (off, needs `LMISXH_AKMOCL_KK_TRACE`)
+- Inactive behavior: `layer` or 0 restore the earlier behavior of each switch
 - Automated gate: Clean `git am`; Mesa build
 - Manual gate: A game session shows no WindowServer freeze and no kernel prepare fault; a forced loss returns `VK_ERROR_DEVICE_LOST` without a CPU spin
-- Removal: Drop the queue residency mode and the frame-latency cap once the GPU hang is fixed; keep drawable residency and device-loss handling until upstream has them
+- Removal: Drop the frame-latency cap when it is not needed; keep drawable residency and device-loss handling until upstream has them
 
 - ID: `kk-gpu-hang-tools`
-- File: `patches/kosmickrisp/0008-kk-add-GPU-hang-tooling.patch`
+- File: `patches/kosmickrisp/0009-kk-add-GPU-hang-tooling.patch`
 - Source/author: Original runtime change
 - License: MIT (Mesa)
-- Gate: `LMISXH_AKMOCL_KK_TRACE` for the ledger; `LMISXH_AKMOCL_KK_BREADCRUMBS`, `LMISXH_AKMOCL_KK_SHADER_DUMP`, `LMISXH_AKMOCL_KK_SKIP_SHADERS`, `LMISXH_AKMOCL_KK_SKIP_PIPELINES` (all default off)
-- Inactive behavior: No ledger, labels, breadcrumbs, dumps, or skips
+- Gate: `LMISXH_AKMOCL_KK_TRACE` for the ledger; `LMISXH_AKMOCL_KK_BREADCRUMBS` (`1` or `draw`; `draw` also reads back indirect dispatch sizes), `LMISXH_AKMOCL_KK_SHADER_DUMP`, `LMISXH_AKMOCL_KK_SKIP_SHADERS`, `LMISXH_AKMOCL_KK_SKIP_PIPELINES`, `LMISXH_AKMOCL_KK_PROBE_SHADER` (all default off)
+- Inactive behavior: No ledger, labels, breadcrumbs, readbacks, dumps, skips, or probe
 - Automated gate: Clean `git am`; Mesa build
 - Manual gate: A hang prints `hang-ledger` and `breadcrumb` lines that name the hanging encoder
 - Removal: Drop when the GPU hang is fixed

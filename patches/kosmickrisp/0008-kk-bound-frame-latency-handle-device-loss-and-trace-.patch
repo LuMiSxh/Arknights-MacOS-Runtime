@@ -1,77 +1,40 @@
-From 83478130c18184c76b5b20d85d018c574d81e6a7 Mon Sep 17 00:00:00 2001
+From dc81237d587bc6c0a3218a7118cbbeed01166cd0 Mon Sep 17 00:00:00 2001
 From: LuMiSxh <76248448+LuMiSxh@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 18:59:43 +0100
-Subject: [PATCH 7/8] kk: bound frame latency, handle device loss and trace
+Subject: [PATCH 8/9] kk: bound frame latency, handle device loss and trace
  commits
 
-Give each drawable a residency set of its own, owned by the command buffer, so Core Animation mutating the layer set while earlier work is in flight can no longer fault the kernel GPU driver (LMISXH_AKMOCL_KK_DRAWABLE_RESIDENCY=cmdbuf is the default, layer restores the old behaviour). Keep every BO in one queue-attached residency set that changes only at commit time and frees allocations once no earlier command buffer is in flight (LMISXH_AKMOCL_KK_RESIDENCY=queue is the default, cmdbuf restores the per-command-buffer pools). Cap the presented frames that are still incomplete (LMISXH_AKMOCL_KK_MAX_FRAME_LATENCY, default 1, 0 disables it). After a device loss, make submit, acquire and present return VK_ERROR_DEVICE_LOST at once and drop the drawables, and pause 4 ms on the acquire path so a retrying display link does not spin. LMISXH_AKMOCL_KK_DEBUG_LOSE_AFTER=N forces a loss after N submits when tracing. With tracing on, log commit and completion with sequence numbers and the wait and signal events, host waits, and a watchdog that names commits in flight for over 2 s.
+Give each drawable a residency set of its own, owned by the command buffer, so Core Animation mutating the layer set while earlier work is in flight can no longer fault the kernel GPU driver (LMISXH_AKMOCL_KK_DRAWABLE_RESIDENCY=cmdbuf is the default, layer restores the old behaviour). Keep the per-command-buffer residency sets of the previous patch as the only residency path: a set attached to the queue and changed at commit time races command buffer preparation and faults the kernel GPU driver. Cap the presented frames that are still incomplete (LMISXH_AKMOCL_KK_MAX_FRAME_LATENCY, default 1, 0 disables it). After a device loss, make submit, acquire and present return VK_ERROR_DEVICE_LOST at once and drop the drawables, and pause 4 ms on the acquire path so a retrying display link does not spin. LMISXH_AKMOCL_KK_DEBUG_LOSE_AFTER=N forces a loss after N submits when tracing. With tracing on, log commit and completion with sequence numbers and the wait and signal events, host waits, and a watchdog that names commits in flight for over 2 s.
 ---
- src/kosmickrisp/bridge/mtl_command_queue.h  |   5 +
- src/kosmickrisp/bridge/mtl_command_queue.m  |  20 ++
- src/kosmickrisp/vulkan/kk_cmd_buffer.c      |  50 +++-
+ src/kosmickrisp/bridge/mtl_command_queue.m  |   1 +
+ src/kosmickrisp/vulkan/kk_cmd_buffer.c      |  35 +++
  src/kosmickrisp/vulkan/kk_cmd_buffer.h      |  23 ++
- src/kosmickrisp/vulkan/kk_device.c          | 166 +++++++++++-
- src/kosmickrisp/vulkan/kk_device.h          |  25 ++
- src/kosmickrisp/vulkan/kk_physical_device.c |  13 +
- src/kosmickrisp/vulkan/kk_physical_device.h |  10 +
- src/kosmickrisp/vulkan/kk_queue.c           | 129 ++++++++--
+ src/kosmickrisp/vulkan/kk_device.h          |   1 +
+ src/kosmickrisp/vulkan/kk_physical_device.c |  10 +
+ src/kosmickrisp/vulkan/kk_physical_device.h |   7 +
+ src/kosmickrisp/vulkan/kk_queue.c           | 120 ++++++++--
  src/kosmickrisp/vulkan/kk_sync.c            |  17 +-
- src/kosmickrisp/vulkan/kk_trace.c           | 268 ++++++++++++++++++--
- src/kosmickrisp/vulkan/kk_trace.h           |  42 ++-
+ src/kosmickrisp/vulkan/kk_trace.c           | 251 ++++++++++++++++++--
+ src/kosmickrisp/vulkan/kk_trace.h           |  38 ++-
  src/kosmickrisp/vulkan/kk_wsi.c             |   5 +-
  src/vulkan/wsi/wsi_common.h                 |  10 +-
  src/vulkan/wsi/wsi_common_metal.c           | 171 ++++++++++++-
- 15 files changed, 899 insertions(+), 55 deletions(-)
+ 13 files changed, 644 insertions(+), 45 deletions(-)
 
-diff --git a/src/kosmickrisp/bridge/mtl_command_queue.h b/src/kosmickrisp/bridge/mtl_command_queue.h
-index beec7d86..13c17f0d 100644
---- a/src/kosmickrisp/bridge/mtl_command_queue.h
-+++ b/src/kosmickrisp/bridge/mtl_command_queue.h
-@@ -31,6 +31,11 @@ void mtl_command_queue_commit(mtl_command_queue *queue,
-                               mtl_command_buffer **command_buffers,
-                               uint32_t count, mtl_commit_options *options);
- 
-+void mtl_command_queue_add_residency_set(mtl_command_queue *queue,
-+                                         mtl_residency_set *set);
-+void mtl_command_queue_remove_residency_set(mtl_command_queue *queue,
-+                                            mtl_residency_set *set);
-+
- void mtl_command_queue_wait_for_drawable(mtl_command_queue *queue,
-                                          void *drawable);
- 
 diff --git a/src/kosmickrisp/bridge/mtl_command_queue.m b/src/kosmickrisp/bridge/mtl_command_queue.m
-index ceb4f3a7..58611da5 100644
+index ceb4f3a7..ec2f1426 100644
 --- a/src/kosmickrisp/bridge/mtl_command_queue.m
 +++ b/src/kosmickrisp/bridge/mtl_command_queue.m
-@@ -119,6 +119,26 @@
+@@ -119,6 +119,7 @@
     }
  }
  
-+void
-+mtl_command_queue_add_residency_set(mtl_command_queue *queue,
-+                                    mtl_residency_set *set)
-+{
-+   @autoreleasepool {
-+      id<MTL4CommandQueue> q = (id<MTL4CommandQueue>)queue;
-+      [q addResidencySet:(id<MTLResidencySet>)set];
-+   }
-+}
-+
-+void
-+mtl_command_queue_remove_residency_set(mtl_command_queue *queue,
-+                                       mtl_residency_set *set)
-+{
-+   @autoreleasepool {
-+      id<MTL4CommandQueue> q = (id<MTL4CommandQueue>)queue;
-+      [q removeResidencySet:(id<MTLResidencySet>)set];
-+   }
-+}
 +
  void
  mtl_command_queue_wait_for_drawable(mtl_command_queue *queue, void *drawable)
  {
 diff --git a/src/kosmickrisp/vulkan/kk_cmd_buffer.c b/src/kosmickrisp/vulkan/kk_cmd_buffer.c
-index 5d2b07d1..1b33e45b 100644
+index 5d2b07d1..70f8077a 100644
 --- a/src/kosmickrisp/vulkan/kk_cmd_buffer.c
 +++ b/src/kosmickrisp/vulkan/kk_cmd_buffer.c
 @@ -6,6 +6,7 @@
@@ -134,25 +97,9 @@ index 5d2b07d1..1b33e45b 100644
  /* Ends Metal command buffer recording and returns allocator to pool for reuse */
  static void
  end_recording(struct kk_cmd_buffer *cmd)
-@@ -102,13 +136,17 @@ end_recording(struct kk_cmd_buffer *cmd)
- 
-    /* Metal ignores a residency set declared after endCommandBuffer, so take
-     * it here, once every BO this command buffer records is allocated. */
--   cmd->residency = kk_device_acquire_residency_set(dev);
--   if (cmd->residency != NULL) {
--      mtl_command_buffer_use_residency_set(cmd->metal.cmd_buf,
--                                           cmd->residency->handle);
--   } else {
--      vk_command_buffer_set_error(&cmd->vk, VK_ERROR_OUT_OF_DEVICE_MEMORY);
-+   if (dev->residency.queue_set == NULL) {
-+      cmd->residency = kk_device_acquire_residency_set(dev);
-+      if (cmd->residency != NULL) {
-+         mtl_command_buffer_use_residency_set(cmd->metal.cmd_buf,
-+                                              cmd->residency->handle);
-+      } else {
-+         vk_command_buffer_set_error(&cmd->vk,
-+                                     VK_ERROR_OUT_OF_DEVICE_MEMORY);
-+      }
+@@ -109,6 +143,7 @@ end_recording(struct kk_cmd_buffer *cmd)
+    } else {
+       vk_command_buffer_set_error(&cmd->vk, VK_ERROR_OUT_OF_DEVICE_MEMORY);
     }
 +   kk_cmd_use_drawable_residency(dev, cmd);
     mtl_end_command_buffer(cmd->metal.cmd_buf);
@@ -206,253 +153,23 @@ index 11937c78..76027e83 100644
     struct {
        struct {
           enum mtl_stages before;
-diff --git a/src/kosmickrisp/vulkan/kk_device.c b/src/kosmickrisp/vulkan/kk_device.c
-index 1c9a9c15..bdc4fcdc 100644
---- a/src/kosmickrisp/vulkan/kk_device.c
-+++ b/src/kosmickrisp/vulkan/kk_device.c
-@@ -438,14 +438,157 @@ kk_device_init_residency(struct kk_device *dev)
-    util_dynarray_init(&res->sets, NULL);
-    res->generation = 0u;
-    res->newest = NULL;
-+
-+   res->queue_set = NULL;
-+   res->dirty = false;
-+   res->added = 0u;
-+   res->removed = 0u;
-+   util_dynarray_init(&res->deferred, NULL);
-+   simple_mtx_init(&res->seq_mutex, mtx_plain);
-+   res->commit_seq = 0u;
-+   util_dynarray_init(&res->inflight, NULL);
-+   if (kk_device_physical(dev)->settings.residency_queue) {
-+      res->queue_set = mtl_new_residency_set(dev->mtl_handle);
-+      if (res->queue_set == NULL) {
-+         kk_device_finish_residency(dev);
-+         return false;
-+      }
-+   }
-    return true;
- }
- 
-+/* A freed allocation the queue set keeps until every command buffer committed
-+ * up to commit_seq == tag_seq has completed. The set's reference keeps the
-+ * allocation alive until then. */
-+struct kk_deferred_removal {
-+   mtl_allocation *allocation;
-+   uint64_t tag_seq;
-+};
-+
-+/* Lowest sequence number still in flight, or UINT64_MAX when none is. Sets
-+ * *commit_seq to the newest committed one. */
-+static uint64_t
-+kk_residency_oldest_inflight(struct kk_residency *res, uint64_t *commit_seq)
-+{
-+   uint64_t oldest = UINT64_MAX;
-+
-+   simple_mtx_lock(&res->seq_mutex);
-+   *commit_seq = res->commit_seq;
-+   util_dynarray_foreach(&res->inflight, uint64_t, seq)
-+      oldest = MIN2(oldest, *seq);
-+   simple_mtx_unlock(&res->seq_mutex);
-+   return oldest;
-+}
-+
-+/* Removes the deferred allocations no in-flight command buffer can still use,
-+ * or all of them when drain is set. Returns how many it removed. */
-+static uint32_t
-+kk_residency_remove_deferred_locked(struct kk_device *dev, bool drain)
-+{
-+   struct kk_residency *res = &dev->residency;
-+   uint64_t commit_seq;
-+   const uint64_t oldest = kk_residency_oldest_inflight(res, &commit_seq);
-+
-+   struct kk_deferred_removal *entries = util_dynarray_begin(&res->deferred);
-+   const uint32_t count =
-+      util_dynarray_num_elements(&res->deferred, struct kk_deferred_removal);
-+   uint32_t kept = 0u, removed = 0u;
-+   uint64_t tag_seq = 0u;
-+   for (uint32_t i = 0u; i < count; i++) {
-+      if (!drain && entries[i].tag_seq >= oldest) {
-+         entries[kept++] = entries[i];
-+         continue;
-+      }
-+      mtl_residency_set_remove_allocation(res->queue_set,
-+                                          entries[i].allocation);
-+      tag_seq = MAX2(tag_seq, entries[i].tag_seq);
-+      removed++;
-+   }
-+   res->deferred.size = kept * sizeof(*entries);
-+
-+   if (removed > 0u && kk_trace_enabled(dev))
-+      kk_trace_residency_deferred_remove(
-+         removed, tag_seq, oldest == UINT64_MAX ? commit_seq : oldest - 1u);
-+   return removed;
-+}
-+
-+static void
-+kk_residency_queue_commit_locked(struct kk_device *dev)
-+{
-+   struct kk_residency *res = &dev->residency;
-+
-+   mtl_residency_set_commit(res->queue_set);
-+   mtl_residency_set_request_residency(res->queue_set);
-+   if (kk_trace_enabled(dev))
-+      kk_trace_residency_queue_commit(
-+         res->added, res->removed,
-+         mtl_residency_set_allocated_size(res->queue_set),
-+         mtl_residency_set_allocation_count(res->queue_set));
-+   res->dirty = false;
-+   res->added = 0u;
-+   res->removed = 0u;
-+}
-+
-+uint64_t
-+kk_device_residency_begin_commit(struct kk_device *dev)
-+{
-+   struct kk_residency *res = &dev->residency;
-+   if (res->queue_set == NULL)
-+      return 0u;
-+
-+   simple_mtx_lock(&res->mutex);
-+   const uint32_t removed = kk_residency_remove_deferred_locked(dev, false);
-+   if (removed > 0u) {
-+      res->removed += removed;
-+      res->dirty = true;
-+   }
-+   if (res->dirty)
-+      kk_residency_queue_commit_locked(dev);
-+   simple_mtx_unlock(&res->mutex);
-+
-+   simple_mtx_lock(&res->seq_mutex);
-+   const uint64_t seq = ++res->commit_seq;
-+   util_dynarray_append(&res->inflight, seq);
-+   simple_mtx_unlock(&res->seq_mutex);
-+   return seq;
-+}
-+
-+void
-+kk_device_residency_end_commit(struct kk_device *dev, uint64_t seq)
-+{
-+   struct kk_residency *res = &dev->residency;
-+   if (seq == 0u)
-+      return;
-+
-+   simple_mtx_lock(&res->seq_mutex);
-+   uint32_t count = util_dynarray_num_elements(&res->inflight, uint64_t);
-+   uint64_t *inflight = util_dynarray_begin(&res->inflight);
-+   for (uint32_t i = 0u; i < count; i++) {
-+      if (inflight[i] == seq) {
-+         inflight[i] = inflight[count - 1u];
-+         (void)util_dynarray_pop(&res->inflight, uint64_t);
-+         break;
-+      }
-+   }
-+   simple_mtx_unlock(&res->seq_mutex);
-+}
-+
- void
- kk_device_finish_residency(struct kk_device *dev)
- {
-    struct kk_residency *res = &dev->residency;
- 
-+   if (res->queue_set != NULL) {
-+      /* Every queue is finished, so nothing is in flight. */
-+      kk_residency_remove_deferred_locked(dev, true);
-+      mtl_residency_set_commit(res->queue_set);
-+      mtl_residency_set_end_residency(res->queue_set);
-+      mtl_release(res->queue_set);
-+   }
-+   util_dynarray_fini(&res->deferred);
-+   util_dynarray_fini(&res->inflight);
-+   simple_mtx_destroy(&res->seq_mutex);
-+
-    /* A set retains its allocations, so releasing the sets also releases any
-     * allocation that BOs removed from the list while a set still held it. */
-    util_dynarray_foreach(&res->sets, struct kk_residency_set *, set) {
-@@ -463,8 +606,14 @@ kk_residency_add(struct kk_device *dev, mtl_allocation *allocation)
-    struct kk_residency *res = &dev->residency;
- 
-    simple_mtx_lock(&res->mutex);
--   _mesa_set_add(res->allocations, allocation);
--   res->generation++;
-+   if (res->queue_set != NULL) {
-+      mtl_residency_set_add_allocation(res->queue_set, allocation);
-+      res->added++;
-+      res->dirty = true;
-+   } else {
-+      _mesa_set_add(res->allocations, allocation);
-+      res->generation++;
-+   }
-    simple_mtx_unlock(&res->mutex);
- }
- 
-@@ -474,8 +623,17 @@ kk_residency_remove(struct kk_device *dev, mtl_allocation *allocation)
-    struct kk_residency *res = &dev->residency;
- 
-    simple_mtx_lock(&res->mutex);
--   _mesa_set_remove_key(res->allocations, allocation);
--   res->generation++;
-+   if (res->queue_set != NULL) {
-+      /* Tag with the newest committed command buffer: only that one and the
-+       * ones before it can use this allocation. */
-+      simple_mtx_lock(&res->seq_mutex);
-+      const struct kk_deferred_removal removal = {allocation, res->commit_seq};
-+      simple_mtx_unlock(&res->seq_mutex);
-+      util_dynarray_append(&res->deferred, removal);
-+   } else {
-+      _mesa_set_remove_key(res->allocations, allocation);
-+      res->generation++;
-+   }
-    simple_mtx_unlock(&res->mutex);
- }
- 
 diff --git a/src/kosmickrisp/vulkan/kk_device.h b/src/kosmickrisp/vulkan/kk_device.h
-index 31d2a263..e311d7f2 100644
+index 31d2a263..9f0daa49 100644
 --- a/src/kosmickrisp/vulkan/kk_device.h
 +++ b/src/kosmickrisp/vulkan/kk_device.h
-@@ -62,6 +62,26 @@ struct kk_residency {
-    /* Pool of struct kk_residency_set pointers. */
-    struct util_dynarray sets;
-    struct kk_residency_set *newest;
-+
-+   /* Queue mode (kk_env_settings::residency_queue); queue_set is NULL
-+    * otherwise. Every BO is in queue_set, which stays attached to the queue.
-+    * Changes to it are committed only in kk_device_residency_begin_commit(),
-+    * under mutex. */
-+   mtl_residency_set *queue_set;
-+   bool dirty;
-+   uint32_t added;
-+   uint32_t removed;
-+
-+   /* struct kk_deferred_removal: freed allocations that stay in queue_set until
-+    * no command buffer committed before the free is in flight. */
-+   struct util_dynarray deferred;
-+
-+   /* Guards commit_seq and inflight. The completion callback takes only this
-+    * lock, so it never waits on a residency set commit. */
-+   simple_mtx_t seq_mutex;
-+   uint64_t commit_seq;
-+   /* uint64_t commit sequence numbers of uncompleted command buffers. */
-+   struct util_dynarray inflight;
- };
- 
- struct mtl_sampler_packed {
-@@ -170,6 +190,11 @@ void kk_device_remove_buffer_from_residency_set(struct kk_device *dev,
+@@ -170,6 +170,7 @@ void kk_device_remove_buffer_from_residency_set(struct kk_device *dev,
   * a user, or NULL if no set could be created. Release it once the command
   * buffer using it completes. */
  struct kk_residency_set *kk_device_acquire_residency_set(struct kk_device *dev);
 +
-+/* Queue mode: makes pending BO changes resident and returns the sequence number
-+ * of the command buffer about to be committed (0 in cmdbuf mode). */
-+uint64_t kk_device_residency_begin_commit(struct kk_device *dev);
-+void kk_device_residency_end_commit(struct kk_device *dev, uint64_t seq);
  void kk_device_release_residency_set(struct kk_device *dev,
                                       struct kk_residency_set *set);
  
 diff --git a/src/kosmickrisp/vulkan/kk_physical_device.c b/src/kosmickrisp/vulkan/kk_physical_device.c
-index 3850d1d6..49ef4e80 100644
+index 3850d1d6..135fab50 100644
 --- a/src/kosmickrisp/vulkan/kk_physical_device.c
 +++ b/src/kosmickrisp/vulkan/kk_physical_device.c
-@@ -1102,6 +1102,19 @@ kk_parse_environment_options(struct kk_physical_device *pdev)
+@@ -1102,6 +1102,16 @@ kk_parse_environment_options(struct kk_physical_device *pdev)
     const char *trace = getenv("LMISXH_AKMOCL_KK_TRACE");
     settings->trace_enabled = trace != NULL && strcmp(trace, "1") == 0;
  
@@ -461,9 +178,6 @@ index 3850d1d6..49ef4e80 100644
 +   settings->drawable_residency_cmdbuf =
 +      drawable_residency == NULL || strcmp(drawable_residency, "layer") != 0;
 +
-+   const char *residency = getenv("LMISXH_AKMOCL_KK_RESIDENCY");
-+   settings->residency_queue =
-+      residency == NULL || strcmp(residency, "cmdbuf") != 0;
 +
 +   const char *lose_after = getenv("LMISXH_AKMOCL_KK_DEBUG_LOSE_AFTER");
 +   settings->debug_lose_after =
@@ -473,20 +187,17 @@ index 3850d1d6..49ef4e80 100644
        debug_get_bool_option("MESA_KK_GPU_CAPTURE", false);
  
 diff --git a/src/kosmickrisp/vulkan/kk_physical_device.h b/src/kosmickrisp/vulkan/kk_physical_device.h
-index 10353503..9b72edfd 100644
+index 10353503..2e6d0faa 100644
 --- a/src/kosmickrisp/vulkan/kk_physical_device.h
 +++ b/src/kosmickrisp/vulkan/kk_physical_device.h
-@@ -55,6 +55,16 @@ struct kk_env_settings {
+@@ -55,6 +55,13 @@ struct kk_env_settings {
     bool gpu_capture_enabled;
     bool gpu_capture_immediately;
     bool trace_enabled;
 +   /* LMISXH_AKMOCL_KK_DRAWABLE_RESIDENCY: drawables get a residency set we own
 +    * (default) instead of the CAMetalLayer's set attached to the queue. */
 +   bool drawable_residency_cmdbuf;
-+   /* LMISXH_AKMOCL_KK_RESIDENCY=queue (default) keeps every BO in one residency
-+    * set attached to the queue; "cmdbuf" gives each command buffer a pooled
-+    * set. */
-+   bool residency_queue;
++
 +   /* LMISXH_AKMOCL_KK_DEBUG_LOSE_AFTER=N (with tracing on) forces device loss
 +    * once N queue submits have run. 0 disables it. */
 +   uint32_t debug_lose_after;
@@ -494,7 +205,7 @@ index 10353503..9b72edfd 100644
     uint64_t disabled_workarounds;
  };
 diff --git a/src/kosmickrisp/vulkan/kk_queue.c b/src/kosmickrisp/vulkan/kk_queue.c
-index 96dbb14d..e630afed 100644
+index 96dbb14d..f5005ce0 100644
 --- a/src/kosmickrisp/vulkan/kk_queue.c
 +++ b/src/kosmickrisp/vulkan/kk_queue.c
 @@ -17,7 +17,9 @@
@@ -507,20 +218,19 @@ index 96dbb14d..e630afed 100644
  
  /* State a completion callback needs. cmd is set only when the command buffer
   * was re-recorded for this submission and must go back to the queue. */
-@@ -26,6 +28,12 @@ struct kk_commit_data {
+@@ -26,6 +28,11 @@ struct kk_commit_data {
     struct kk_queue *queue;
     struct kk_cmd_buffer *cmd;
     struct kk_residency_set *residency;
 +   mtl_residency_set *drawable_residency;
-+   /* Queue-mode residency sequence number, 0 in cmdbuf mode. */
-+   uint64_t residency_seq;
++
 +   struct kk_frame_done frame_done;
 +   /* Set only while tracing. */
 +   struct kk_trace_commit *trace;
  };
  
  static void
-@@ -46,28 +54,45 @@ kk_queue_release_cmd_buffer_locked(struct kk_queue *queue,
+@@ -46,28 +53,45 @@ kk_queue_release_cmd_buffer_locked(struct kk_queue *queue,
  }
  
  static void
@@ -552,7 +262,7 @@ index 96dbb14d..e630afed 100644
 +{
 +   if (commit->residency != NULL)
 +      kk_device_release_residency_set(dev, commit->residency);
-+   kk_device_residency_end_commit(dev, commit->residency_seq);
++
 +   if (commit->drawable_residency != NULL)
 +      mtl_release(commit->drawable_residency);
 +   if (commit->trace != NULL)
@@ -573,7 +283,7 @@ index 96dbb14d..e630afed 100644
     vk_free(&dev->vk.alloc, commit);
  }
  
-@@ -78,8 +103,8 @@ rerecord_commit_callback(struct mtl_feedback_data *data)
+@@ -78,8 +102,8 @@ rerecord_commit_callback(struct mtl_feedback_data *data)
     struct kk_queue *queue = commit->queue;
     struct kk_device *dev = commit->dev;
  
@@ -584,13 +294,13 @@ index 96dbb14d..e630afed 100644
  
     /* Completion callbacks are called from multiple threads, so we need to
      * ensure the access to queue resources is safe. */
-@@ -122,17 +147,36 @@ kk_commit_data_new(struct kk_queue *queue, struct kk_cmd_buffer *cmd)
+@@ -122,17 +146,32 @@ kk_commit_data_new(struct kk_queue *queue, struct kk_cmd_buffer *cmd)
     commit->cmd = NULL;
     commit->residency = cmd->residency;
     cmd->residency = NULL;
 +   commit->drawable_residency = cmd->drawable_residency;
 +   cmd->drawable_residency = NULL;
-+   commit->residency_seq = 0u;
++
 +   commit->frame_done = (struct kk_frame_done){NULL, NULL};
 +   commit->trace = NULL;
     return commit;
@@ -609,10 +319,6 @@ index 96dbb14d..e630afed 100644
  {
     assert(kk_cmd_buffer_has_work(cmd));
  
-+   /* Commits BOs allocated or freed since the last commit, including the ones
-+    * the re-recording above allocated. */
-+   commit->residency_seq =
-+      kk_device_residency_begin_commit(kk_queue_device(queue));
 +
 +   commit->frame_done = origin->frame_done;
 +   origin->frame_done = (struct kk_frame_done){NULL, NULL};
@@ -623,7 +329,7 @@ index 96dbb14d..e630afed 100644
     mtl_commit_options *options = mtl_new_commit_options();
     mtl_commit_options_add_feedback_handler(options, callback, commit);
  
-@@ -143,7 +187,8 @@ kk_queue_commit(struct kk_queue *queue, struct kk_cmd_buffer *cmd,
+@@ -143,7 +182,8 @@ kk_queue_commit(struct kk_queue *queue, struct kk_cmd_buffer *cmd,
  
  static VkResult
  rerecord_and_commit_cmd_buffer(struct kk_queue *queue,
@@ -633,7 +339,7 @@ index 96dbb14d..e630afed 100644
  {
     struct kk_device *dev = kk_queue_device(queue);
     struct vk_command_buffer *vk_cmd = NULL;
-@@ -193,7 +238,8 @@ rerecord_and_commit_cmd_buffer(struct kk_queue *queue,
+@@ -193,7 +233,8 @@ rerecord_and_commit_cmd_buffer(struct kk_queue *queue,
     commit->cmd = rerecord;
  
     queue->commits_in_flight++;
@@ -643,7 +349,7 @@ index 96dbb14d..e630afed 100644
  
     mtx_unlock(&queue->mutex);
     return VK_SUCCESS;
-@@ -205,14 +251,47 @@ unlock:
+@@ -205,14 +246,47 @@ unlock:
     return result;
  }
  
@@ -692,7 +398,7 @@ index 96dbb14d..e630afed 100644
  
     for (struct vk_sync_wait *wait = submit->waits,
                              *end = submit->waits + submit->wait_count;
-@@ -222,13 +301,19 @@ kk_queue_submit(struct vk_queue *vk_queue, struct vk_queue_submit *submit)
+@@ -222,13 +296,19 @@ kk_queue_submit(struct vk_queue *vk_queue, struct vk_queue_submit *submit)
        mtl_wait_for_event(queue->mtl_handle, sync->mtl_handle, wait->wait_value);
     }
  
@@ -713,7 +419,7 @@ index 96dbb14d..e630afed 100644
        if (cmd_buffer->drawable) {
           mtl_command_queue_wait_for_drawable(queue->mtl_handle,
                                               cmd_buffer->drawable);
-@@ -237,7 +322,7 @@ kk_queue_submit(struct vk_queue *vk_queue, struct vk_queue_submit *submit)
+@@ -237,7 +317,7 @@ kk_queue_submit(struct vk_queue *vk_queue, struct vk_queue_submit *submit)
        /* Metal's command buffers are one time use, re-record multiple
         * submissions. */
        if (cmd_buffer->submitted) {
@@ -722,7 +428,7 @@ index 96dbb14d..e630afed 100644
           if (result != VK_SUCCESS)
              return result;
        } else if (kk_cmd_buffer_has_work(cmd_buffer)) {
-@@ -247,11 +332,15 @@ kk_queue_submit(struct vk_queue *vk_queue, struct vk_queue_submit *submit)
+@@ -247,11 +327,15 @@ kk_queue_submit(struct vk_queue *vk_queue, struct vk_queue_submit *submit)
           if (commit == NULL)
              return vk_error(queue, VK_ERROR_OUT_OF_HOST_MEMORY);
  
@@ -739,23 +445,19 @@ index 96dbb14d..e630afed 100644
        if (cmd_buffer->drawable) {
           mtl_command_queue_signal_drawable(queue->mtl_handle,
                                             cmd_buffer->drawable);
-@@ -324,6 +413,9 @@ kk_queue_init(struct kk_device *dev, struct kk_queue *queue,
-    cnd_init(&queue->cond);
+@@ -325,6 +409,7 @@ kk_queue_init(struct kk_device *dev, struct kk_queue *queue,
  
     queue->mtl_handle = mtl_new_command_queue(dev->mtl_handle);
-+   if (dev->residency.queue_set != NULL)
-+      mtl_command_queue_add_residency_set(queue->mtl_handle,
-+                                          dev->residency.queue_set);
  
++
     queue->vk.driver_submit = kk_queue_submit;
  
-@@ -336,6 +428,9 @@ kk_queue_finish(struct kk_device *dev, struct kk_queue *queue)
+    return VK_SUCCESS;
+@@ -336,6 +421,7 @@ kk_queue_finish(struct kk_device *dev, struct kk_queue *queue)
     /* There may be in-flight command buffers, wait for them to finish. */
     kk_queue_wait_for_commits(queue);
  
-+   if (dev->residency.queue_set != NULL)
-+      mtl_command_queue_remove_residency_set(queue->mtl_handle,
-+                                             dev->residency.queue_set);
++
     mtl_release(queue->mtl_handle);
  
     kk_DestroyCommandPool(kk_device_to_handle(dev),
@@ -801,7 +503,7 @@ index f44200c3..ff6052f5 100644
  
  const struct vk_sync_type kk_sync_type = {
 diff --git a/src/kosmickrisp/vulkan/kk_trace.c b/src/kosmickrisp/vulkan/kk_trace.c
-index d41bed2b..87c23bb8 100644
+index d41bed2b..cf3e562e 100644
 --- a/src/kosmickrisp/vulkan/kk_trace.c
 +++ b/src/kosmickrisp/vulkan/kk_trace.c
 @@ -5,13 +5,18 @@
@@ -874,7 +576,7 @@ index d41bed2b..87c23bb8 100644
                " allocated=%" PRIu64 " generation=%" PRIu64,
                set->index, mtl_residency_set_allocation_count(set->handle),
                mtl_residency_set_allocated_size(set->handle), set->generation);
-@@ -123,41 +128,264 @@ kk_trace_residency_rebuild(const struct kk_residency_set *set)
+@@ -123,41 +128,247 @@ kk_trace_residency_rebuild(const struct kk_residency_set *set)
  void
  kk_trace_residency_reuse(const struct kk_residency_set *set)
  {
@@ -890,23 +592,6 @@ index d41bed2b..87c23bb8 100644
 +   kk_trace_line("residency-pool-grow size=%u", pool_size);
 +}
 +
-+void
-+kk_trace_residency_queue_commit(uint32_t added, uint32_t removed,
-+                                uint64_t allocated_B, uint64_t allocations)
-+{
-+   kk_trace_line("residency-queue-commit added=%u removed=%u allocated=%" PRIu64
-+              " allocations=%" PRIu64,
-+              added, removed, allocated_B, allocations);
-+}
-+
-+void
-+kk_trace_residency_deferred_remove(uint32_t count, uint64_t tag_seq,
-+                                   uint64_t completed_seq)
-+{
-+   kk_trace_line("residency-deferred-remove n=%u tag_seq=%" PRIu64
-+              " completed_seq=%" PRIu64,
-+              count, tag_seq, completed_seq);
-+}
 +
 +void
 +kk_trace_drawable_resident(const struct kk_cmd_buffer *cmd,
@@ -1153,7 +838,7 @@ index d41bed2b..87c23bb8 100644
 +              result == VK_SUCCESS ? "ok" : "timeout");
  }
 diff --git a/src/kosmickrisp/vulkan/kk_trace.h b/src/kosmickrisp/vulkan/kk_trace.h
-index c1f54f46..8d1aeb54 100644
+index c1f54f46..99b49bb7 100644
 --- a/src/kosmickrisp/vulkan/kk_trace.h
 +++ b/src/kosmickrisp/vulkan/kk_trace.h
 @@ -12,9 +12,17 @@
@@ -1183,15 +868,11 @@ index c1f54f46..8d1aeb54 100644
  /* Callers check kk_trace_enabled() first, so the disabled path is one branch. */
  static inline bool
  kk_trace_enabled(const struct kk_device *dev)
-@@ -39,9 +49,37 @@ void kk_trace_cap_rejection(uint64_t size_B, uint64_t used_B, uint64_t limit_B);
+@@ -39,9 +49,33 @@ void kk_trace_cap_rejection(uint64_t size_B, uint64_t used_B, uint64_t limit_B);
  void kk_trace_residency_rebuild(const struct kk_residency_set *set);
  void kk_trace_residency_reuse(const struct kk_residency_set *set);
  void kk_trace_residency_pool_grow(uint32_t pool_size);
-+void kk_trace_residency_queue_commit(uint32_t added, uint32_t removed,
-+                                     uint64_t allocated_B,
-+                                     uint64_t allocations);
-+void kk_trace_residency_deferred_remove(uint32_t count, uint64_t tag_seq,
-+                                        uint64_t completed_seq);
++
 +void kk_trace_drawable_resident(const struct kk_cmd_buffer *cmd,
 +                                const mtl_texture *texture,
 +                                mtl_residency_set *set);

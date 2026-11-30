@@ -1,7 +1,7 @@
-From 367033fbe500ffaa9c019992c2db5a98de234bcc Mon Sep 17 00:00:00 2001
+From 15d71b98cb70e13f7afa209e809c8a810f7a4aa4 Mon Sep 17 00:00:00 2001
 From: LuMiSxh <76248448+LuMiSxh@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 18:59:42 +0100
-Subject: [PATCH 6/8] wsi/metal: refcount layer residency attaches and trace
+Subject: [PATCH 7/9] wsi/metal: refcount layer residency attaches and trace
  layer sets
 
 Swapchains of one CAMetalLayer share the layer's residency set, and oldSwapchain recreation creates the new swapchain before destroying the old one. The old swapchain's destroy detached the shared set from the queue while the new swapchain still needed it, which left the next drawable non-resident and faulted the kernel GPU driver. Count attaches per queue and set, and detach only when the count reaches zero. Attaching the layer's set to the queue now needs LMISXH_AKMOCL_KK_DRAWABLE_RESIDENCY=layer. With LMISXH_AKMOCL_KK_TRACE=1, log drawable acquire and present, attach and detach, and the layer set size per queue submit.
