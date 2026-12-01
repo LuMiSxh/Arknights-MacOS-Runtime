@@ -151,6 +151,26 @@ These patches target Mesa `6faf5977d56fb4d7b859a6047590e30b2573f811`. They are n
 - Manual gate: A hang prints `hang-ledger` and `breadcrumb` lines that name the hanging encoder
 - Removal: Drop when the GPU hang is fixed
 
+- ID: `kk-atomic-device-fences`
+- File: `patches/kosmickrisp/0010-kk-fence-device-memory-around-global-and-image-atomi.patch`
+- Source/author: Original runtime change
+- License: MIT (Mesa)
+- Gate: Always on
+- Inactive behavior: Not applicable
+- Automated gate: Clean `git am`; Mesa build
+- Manual gate: FSR3 frame generation shows fewer stripes with the fences. Stripes still appear sometimes.
+- Removal: Drop when upstream KosmicKrisp fences global and image atomics
+
+- ID: `kk-shader-disk-cache`
+- File: `patches/kosmickrisp/0011-kk-keep-compiled-shaders-in-the-Mesa-disk-cache-acro.patch`
+- Source/author: Original runtime change
+- License: MIT (Mesa)
+- Gate: Always on; `MESA_SHADER_CACHE_DISABLE=1` turns the cache off, `MESA_SHADER_CACHE_DIR` moves it
+- Inactive behavior: Every launch compiles shaders again
+- Automated gate: Clean `git am`; Mesa build
+- Manual gate: The second launch of Arknights: Endfield compiles almost no shaders; the first launch takes about 2 minutes
+- Removal: Drop when upstream KosmicKrisp keeps a disk cache for the device
+
 ## ACE
 
 Each ACE patch has one default-on gate, `LMISXH_AKMOCL_<NAME>`: unset or exactly `1` keeps the route on, and any other value keeps Wine's normal route. There is no master switch. Every patch requires hash verification and clean application. All four are Endfield FineWine ports ([provenance](../patches/wine/provenance.md)).

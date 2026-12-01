@@ -1,0 +1,71 @@
+From 8c5d505607f9e6b91a06a8b5c53c4c6bd7cbf12c Mon Sep 17 00:00:00 2001
+From: LuMiSxh <76248448+LuMiSxh@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 08:49:59 +0100
+Subject: [PATCH 10/11] kk: fence device memory around global and image atomics
+
+AMD FidelityFX SPD lets the last group read what the other groups wrote to a coherent image, ordered only by a relaxed atomic on a global counter. Metal orders nothing between the image write and that atomic, which left FSR3 frame generation with stripes. Emit a device-scope seq_cst fence over device and texture memory before and after every global and bindless image atomic, as the barrier fences already do. Shared atomics get no fence.
+---
+ src/kosmickrisp/compiler/nir_to_msl.c | 33 +++++++++++++++++++++++++++
+ 1 file changed, 33 insertions(+)
+
+diff --git a/src/kosmickrisp/compiler/nir_to_msl.c b/src/kosmickrisp/compiler/nir_to_msl.c
+index 157daf3c..18391f1e 100644
+--- a/src/kosmickrisp/compiler/nir_to_msl.c
++++ b/src/kosmickrisp/compiler/nir_to_msl.c
+@@ -1033,6 +1033,35 @@ device_fence_to_msl(struct nir_to_msl_ctx *ctx, nir_variable_mode modes)
+    P(ctx, ", memory_order_seq_cst, thread_scope::thread_scope_device);\n");
+ }
+ 
++static bool
++is_device_atomic(const nir_intrinsic_instr *instr)
++{
++   switch (instr->intrinsic) {
++   case nir_intrinsic_global_atomic:
++   case nir_intrinsic_global_atomic_swap:
++   case nir_intrinsic_bindless_image_atomic:
++   case nir_intrinsic_bindless_image_atomic_swap:
++      return true;
++   default:
++      return false;
++   }
++}
++
++/* The "last group reads the others' coherent writes" pattern (AMD FidelityFX
++ * SPD): each group writes a coherent image, bumps a global counter with a
++ * relaxed atomic, and the last group reads every group's writes. HLSL
++ * globallycoherent plus the atomic orders this on other GPUs, but Metal orders
++ * nothing between the image write and the relaxed atomic. Fence device and
++ * texture memory on both sides of the atomic. Shared atomics are left alone.
++ * Returns the modes to fence, or 0 for no fence. */
++static nir_variable_mode
++atomic_device_fence_modes(const nir_intrinsic_instr *instr)
++{
++   if (!is_device_atomic(instr))
++      return 0u;
++   return nir_var_mem_global | nir_var_image;
++}
++
+ static void
+ msl_interpolant_method(struct nir_to_msl_ctx *ctx, nir_src *src)
+ {
+@@ -1131,6 +1160,9 @@ intrinsic_to_msl(struct nir_to_msl_ctx *ctx, nir_intrinsic_instr *instr)
+       return;
+ 
+    const nir_intrinsic_info *info = &nir_intrinsic_infos[instr->intrinsic];
++   const nir_variable_mode atomic_fence_modes =
++      atomic_device_fence_modes(instr);
++   device_fence_to_msl(ctx, atomic_fence_modes);
+    if (instrinsic_needs_dest_type(instr)) {
+       P_IND(ctx, "t%d = ", instr->def.index);
+    }
+@@ -1821,6 +1853,7 @@ intrinsic_to_msl(struct nir_to_msl_ctx *ctx, nir_intrinsic_instr *instr)
+    default:
+       P_IND(ctx, "Unknown intrinsic %s\n", info->name);
+    }
++   device_fence_to_msl(ctx, atomic_fence_modes);
+ }
+ 
+ static nir_src *
+-- 
+2.54.0 (Apple Git-157)
+

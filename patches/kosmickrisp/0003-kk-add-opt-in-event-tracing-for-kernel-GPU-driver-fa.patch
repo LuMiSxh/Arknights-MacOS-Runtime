@@ -1,7 +1,8 @@
 From c046632d0c2ac45cd2352830dd764cf5baa97017 Mon Sep 17 00:00:00 2001
 From: LuMiSxh <76248448+LuMiSxh@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 14:12:57 +0100
-Subject: [PATCH 3/9] kk: add opt-in event tracing for kernel GPU driver faults
+Subject: [PATCH 03/11] kk: add opt-in event tracing for kernel GPU driver
+ faults
 
 Setting LMISXH_AKMOCL_KK_TRACE=1 prints one stderr line per event:
 BO alloc and free with the running BO total, residency set and device

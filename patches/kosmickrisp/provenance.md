@@ -5,6 +5,8 @@
 - Upstream: [Mesa](https://gitlab.freedesktop.org/mesa/mesa), driver `src/kosmickrisp`
 - Mesa commit: `6faf5977d56fb4d7b859a6047590e30b2573f811` (`main`, "nvk: Fix alignment for
   GetDeviceBufferMemoryRequirements()")
+- Series head: `931c1f70232a4ffe5ce894266317141e90b1c559` (`kk-endfield`, 11 patches)
+- Series tree: `ae4aa2c715d9462520f9c287e430c9d918fb4210` (`kk-endfield^{tree}`)
 - License: MIT, matching the SPDX headers of the modified files and the new `kk_trace.c`
   and `kk_trace.h`, and the new `kk_hang.c`, `kk_hang.h`, `kk_hang_probe.c`, and
   `kk_hang_probe.h`
@@ -20,7 +22,8 @@ only runs there. The installed driver lives outside the runtime lanes.
 Original runtime changes by the runtime maintainers. They are not ported from another
 project. The patches come from the `kk-endfield` branch of a local Mesa clone through
 `git format-patch`. Patches 0006 to 0009 come from commits `857a5316`, `15d71b98`,
-`dc81237d`, and `d502897f` on top of `d14eb82c`. The series applies cleanly to the pin and
+`dc81237d`, and `d502897f` on top of `d14eb82c`. Patches 0010 and 0011 come from commits `8c5d5056`
+and `931c1f70` on top of `d502897f`. The series applies cleanly to the pin and
 yields the same tree as `kk-endfield`.
 
 ## Missing integration

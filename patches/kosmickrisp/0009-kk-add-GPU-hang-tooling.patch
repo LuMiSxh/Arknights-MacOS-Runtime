@@ -1,7 +1,7 @@
 From d502897fdf5158cfab8f560a86d2d2e7fc547f57 Mon Sep 17 00:00:00 2001
 From: LuMiSxh <76248448+LuMiSxh@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 18:59:43 +0100
-Subject: [PATCH 9/9] kk: add GPU hang tooling
+Subject: [PATCH 09/11] kk: add GPU hang tooling
 
 Add kk_hang, enabled through LMISXH_AKMOCL_KK_TRACE=1. It keeps a ledger of the encoders of each command buffer with the shader hashes, draw and dispatch sizes, and labels the Metal encoders. It dumps the ledger of every commit in flight and of the last completed one when the device is lost. LMISXH_AKMOCL_KK_BREADCRUMBS writes GPU progress markers; with the value draw it also copies the group counts of every indirect dispatch on the GPU and prints them with the ledger. The shader dump writes the NIR and MSL of each shader, and skip lists drop draws or dispatches by shader hash to bisect a hang. LMISXH_AKMOCL_KK_PROBE_SHADER=<MSL hash> injects counters into one work queue kernel and prints per threadgroup loop counts, valid and empty slot loads. Every tool is off by default and costs nothing then.
 ---

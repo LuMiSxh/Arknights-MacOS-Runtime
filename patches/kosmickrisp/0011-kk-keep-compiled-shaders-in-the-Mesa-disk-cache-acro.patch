@@ -1,0 +1,115 @@
+From 931c1f70232a4ffe5ce894266317141e90b1c559 Mon Sep 17 00:00:00 2001
+From: LuMiSxh <76248448+LuMiSxh@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 08:53:12 +0100
+Subject: [PATCH 11/11] kk: keep compiled shaders in the Mesa disk cache across
+ launches
+
+The physical device never created a disk cache, so vk_pipeline_cache had nowhere to store the serialized shaders and every launch redid the NIR to MSL work for each pipeline. Create it keyed by the driver build id and the position invariance setting, so a rebuilt driver never loads MSL from an older compiler. MESA_SHADER_CACHE_DISABLE and MESA_SHADER_CACHE_DIR apply as for other drivers. Create the device pipeline cache that the runtime consults when the application passes none. Check the lengths, string terminators and stage of a serialized shader before using them, so a damaged entry fails to deserialize and the shader is compiled again.
+---
+ src/kosmickrisp/vulkan/kk_device.c          | 13 +++++++++++++
+ src/kosmickrisp/vulkan/kk_physical_device.c | 12 ++++++++++++
+ src/kosmickrisp/vulkan/kk_shader.c          | 13 +++++++++++--
+ 3 files changed, 36 insertions(+), 2 deletions(-)
+
+diff --git a/src/kosmickrisp/vulkan/kk_device.c b/src/kosmickrisp/vulkan/kk_device.c
+index 9b4fad9b..e3a51db1 100644
+--- a/src/kosmickrisp/vulkan/kk_device.c
++++ b/src/kosmickrisp/vulkan/kk_device.c
+@@ -315,6 +315,15 @@ kk_CreateDevice(VkPhysicalDevice physicalDevice,
+       dev->has_queue = true;
+    }
+ 
++   struct vk_pipeline_cache_create_info cache_info = {
++      .weak_ref = true,
++   };
++   dev->vk.mem_cache = vk_pipeline_cache_create(&dev->vk, &cache_info, NULL);
++   if (dev->vk.mem_cache == NULL) {
++      result = VK_ERROR_OUT_OF_HOST_MEMORY;
++      goto fail_queue;
++   }
++
+    result = kk_device_init_meta(dev);
+    if (result != VK_SUCCESS)
+       goto fail_mem_cache;
+@@ -350,6 +359,8 @@ fail_query_table:
+ fail_meta:
+    kk_device_finish_meta(dev);
+ fail_mem_cache:
++   vk_pipeline_cache_destroy(dev->vk.mem_cache, NULL);
++fail_queue:
+    if (dev->has_queue) {
+       kk_queue_finish(dev, &dev->queue);
+       dev->has_queue = false;
+@@ -392,6 +403,8 @@ kk_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
+ 
+    kk_hang_device_finish(dev);
+ 
++   vk_pipeline_cache_destroy(dev->vk.mem_cache, NULL);
++
+    if (dev->has_queue) {
+       kk_queue_finish(dev, &dev->queue);
+       dev->has_queue = false;
+diff --git a/src/kosmickrisp/vulkan/kk_physical_device.c b/src/kosmickrisp/vulkan/kk_physical_device.c
+index 01543dd4..93ad66dd 100644
+--- a/src/kosmickrisp/vulkan/kk_physical_device.c
++++ b/src/kosmickrisp/vulkan/kk_physical_device.c
+@@ -987,6 +987,18 @@ kk_physical_device_init_pipeline_cache(struct kk_physical_device *pdev)
+    STATIC_ASSERT(BLAKE3_KEY_LEN >= VK_UUID_SIZE);
+    memcpy(pdev->vk.properties.pipelineCacheUUID, blake3, VK_UUID_SIZE);
+    memcpy(pdev->vk.properties.shaderBinaryUUID, blake3, VK_UUID_SIZE);
++
++#ifdef ENABLE_SHADER_CACHE
++   /* Keyed by the driver build, so a rebuilt driver never loads MSL that an
++    * older compiler produced. */
++   char timestamp[BLAKE3_HEX_LEN];
++   _mesa_blake3_format(timestamp, blake3);
++
++   const uint64_t driver_flags =
++      instance->drirc.misc.position_always_invariant ? 1 : 0;
++   pdev->vk.disk_cache =
++      disk_cache_create("kosmickrisp", timestamp, driver_flags);
++#endif
+ }
+ 
+ static void
+diff --git a/src/kosmickrisp/vulkan/kk_shader.c b/src/kosmickrisp/vulkan/kk_shader.c
+index 0bde82ba..f4f9d54f 100644
+--- a/src/kosmickrisp/vulkan/kk_shader.c
++++ b/src/kosmickrisp/vulkan/kk_shader.c
+@@ -1897,6 +1897,14 @@ kk_msl_deserialize(struct blob_reader *blob, struct msl_compile_data *data)
+ {
+    const uint32_t entrypoint_length = blob_read_uint32(blob);
+    const uint32_t code_length = blob_read_uint32(blob);
++
++   /* Both strings are NUL terminated and must fit in what is left. */
++   const size_t remaining = blob->end - blob->current;
++   if (blob->overrun || entrypoint_length == 0 || code_length == 0 ||
++       entrypoint_length > remaining ||
++       code_length > remaining - entrypoint_length)
++      return VK_ERROR_INCOMPATIBLE_SHADER_BINARY_EXT;
++
+    data->entrypoint_name = ralloc_array(NULL, char, entrypoint_length);
+    if (data->entrypoint_name == NULL)
+       return VK_ERROR_OUT_OF_HOST_MEMORY;
+@@ -1908,7 +1916,8 @@ kk_msl_deserialize(struct blob_reader *blob, struct msl_compile_data *data)
+    blob_copy_bytes(blob, (void *)data->entrypoint_name, entrypoint_length);
+    blob_copy_bytes(blob, (void *)data->code, code_length);
+ 
+-   if (blob->overrun)
++   if (blob->overrun || data->entrypoint_name[entrypoint_length - 1] != '\0' ||
++       data->code[code_length - 1] != '\0')
+       return VK_ERROR_INCOMPATIBLE_SHADER_BINARY_EXT;
+ 
+    return VK_SUCCESS;
+@@ -1924,7 +1933,7 @@ kk_deserialize_shader(struct vk_device *vk_dev, struct blob_reader *blob,
+ 
+    struct kk_shader_info info;
+    blob_copy_bytes(blob, &info, sizeof(info));
+-   if (blob->overrun)
++   if (blob->overrun || info.stage >= MESA_SHADER_STAGES)
+       return vk_error(dev, VK_ERROR_INCOMPATIBLE_SHADER_BINARY_EXT);
+ 
+    struct kk_shader *shader = vk_shader_zalloc(
+-- 
+2.54.0 (Apple Git-157)
+

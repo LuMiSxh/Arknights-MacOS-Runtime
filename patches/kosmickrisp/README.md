@@ -18,10 +18,13 @@ Mesa pin: `6faf5977d56fb4d7b859a6047590e30b2573f811` (`main`). See
 | 0007 | `0007-wsi-metal-refcount-layer-residency-attaches-and-trac.patch` | Count layer residency attaches; trace layer sets | `LMISXH_AKMOCL_KK_DRAWABLE_RESIDENCY`, `LMISXH_AKMOCL_KK_TRACE` | layer set not attached |
 | 0008 | `0008-kk-bound-frame-latency-handle-device-loss-and-trace-.patch` | Drawable residency, frame cap, device-lost handling, commit tracing | `LMISXH_AKMOCL_KK_DRAWABLE_RESIDENCY`, `LMISXH_AKMOCL_KK_MAX_FRAME_LATENCY`, `LMISXH_AKMOCL_KK_DEBUG_LOSE_AFTER` | `cmdbuf`, 1, off |
 | 0009 | `0009-kk-add-GPU-hang-tooling.patch` | Find the hanging encoder and shader | `LMISXH_AKMOCL_KK_TRACE` plus the variables under Debugging | off |
+| 0010 | `0010-kk-fence-device-memory-around-global-and-image-atomi.patch` | Fence device memory around global and image atomics | not applicable | always on |
+| 0011 | `0011-kk-keep-compiled-shaders-in-the-Mesa-disk-cache-acro.patch` | Keep compiled shaders in the Mesa disk cache | `MESA_SHADER_CACHE_DISABLE`, `MESA_SHADER_CACHE_DIR` | cache on |
 
 Patches 0001 to 0005 and 0007 are fixes for the residency fault. Patch 0006 fixes the GPU
 hang in Arknights: Endfield. Patch 0008 mixes fixes, one experiment (the frame cap), and
-diagnostics. Patch 0009 is a diagnostic. The README labels each part below.
+diagnostics. Patch 0009 is a diagnostic. Patch 0010 fixes FSR3 frame generation stripes.
+Patch 0011 is a performance fix. The README labels each part below.
 
 ## 0001 Allocation cap
 
@@ -176,6 +179,35 @@ encoders and dumps the ledger of every commit in flight, and of the last complet
 on a loss. It can write GPU breadcrumbs, read back indirect dispatch sizes, dump shaders,
 skip draws by shader or pipeline hash, and probe one work queue kernel. All tools are
 diagnostics. They are off by default and cost nothing then. See Debugging.
+
+## 0010 Atomic device fences
+
+FidelityFX SPD, which FSR3 uses, has a last-group pattern. The last workgroup reads what
+the other groups wrote to a coherent image. It orders those reads only with a relaxed
+atomic on a global counter. Metal orders nothing between the image write and that atomic.
+Frame generation then showed stripes.
+
+The patch emits a device-scope `seq_cst` fence over device and texture memory before and
+after every global and bindless image atomic. Shared atomics get no fence. The patch has no
+switch. With the fences, the stripes are much rarer, but not fully gone.
+
+## 0011 Shader disk cache
+
+Upstream creates no disk cache for the physical device. The pipeline cache has nowhere to
+store serialized shaders, so every launch repeats the NIR to MSL compile for each pipeline.
+
+The patch creates the disk cache. It keys the cache by the driver build ID and the position
+invariance setting, so a rebuilt driver never loads MSL from an older compiler. The patch
+also creates the device pipeline cache that the runtime uses when the application passes
+none. Deserialization checks the lengths, NUL terminators, and stage of each shader. A
+damaged entry fails, and the shader compiles again.
+
+Measured in Arknights: Endfield, the first launch compiled for about 2 minutes. The second
+launch compiled almost no shaders. The cache at `<prefix>/home/.cache/mesa_shader_cache`
+held about 601 MB in 27,000 entries.
+
+Set `MESA_SHADER_CACHE_DISABLE=1` to turn the cache off. `MESA_SHADER_CACHE_DIR` moves it.
+Both work as they do for other Mesa drivers.
 
 ## Debugging
 
