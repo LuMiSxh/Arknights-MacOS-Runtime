@@ -4,8 +4,9 @@
 
 The external builder ships a signed `wine/` tree. DXMT is built locally for
 ARM64EC by `scripts/lanes/arm64_dxmt.py`. This wrapper moves both into the `Libraries/` layout,
-adds the launcher aliases, and clears the Wine DOS-stub marker from the native DXMT
-D3D payloads. It renames the signed `wine.app` loader bundle to `Arknights.app` and never
+adds the launcher aliases, replaces any upstream DXMT/WineMetal modules with the
+macOS-floor build, and clears the Wine DOS-stub marker from the native DXMT D3D
+payloads. It renames the signed `wine.app` loader bundle to `Arknights.app` and never
 rewrites bytes inside it.
 """
 
@@ -213,8 +214,12 @@ def assemble(
     payload = output / interface.dxmt.directory / "x64"
     payload.mkdir(parents=True)
     for name in interface.dxmt.libraries:
+        source = dxmt_root / "aarch64-windows" / name
+        # Replace any upstream builtin DXMT DLL so Wine's builtin directory matches
+        # the locally built `winemetal.so`, keeping the Wine builtin DOS stub there.
+        _copy_file(source, windows / name)
         destination = payload / name
-        _copy_file(dxmt_root / "aarch64-windows" / name, destination)
+        _copy_file(source, destination)
         clear_dos_stub(destination)
 
     _write_notices(archive_root, wine_root)

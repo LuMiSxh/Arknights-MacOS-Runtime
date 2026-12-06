@@ -40,25 +40,25 @@ wine/                       # lowercase
   lib/wine/aarch64-unix/
   lib/wine/aarch64-windows/
   lib/wine/i386-windows/
-  share/licenses/           # Wine ARM64EC, FEX, Mesa
+  share/licenses/           # Wine ARM64EC, FEX, Mesa, DXMT, DXVK
 ```
 
 `provenance-arm64.json` records the build commit, the resolved `runtimeLock`, and the validation report. It records the selected catalog id, SHA-256, and size under `wine.artifact`. `just combine` merges this fragment into `provenance.json`.
 
-The archive has no DXMT, no `winemetal.so`, no `wine64`, no `Arknights` link, and no `WINEPRELOADERAPPNAME`. Patches `0016` and `0017` provide `WINEPRELOADERAPPNAME` once the external build picks them up. `scripts/lanes/arm64_assemble.py` adds `Wine/bin/wine64`, `Wine/bin/Arknights`, the DXMT payload, and the WineMetal modules outside the signed `Arknights.app` bundle. The wrapper renames riverfog's `wine.app` to `Arknights.app`. macOS labels the game process in the Dock with the bundle folder name, so the rename shows the game name instead of `wine`. The wrapper also repoints every symlink that named the old bundle.
+The external archive has no `wine64` or `Arknights` link. Newer catalog releases (`alpha-5` and later) bundle builtin DXMT and `winemetal.so`, but their `winemetal.so` targets a newer macOS SDK than our 26.5 floor. `scripts/lanes/arm64_assemble.py` adds `Wine/bin/wine64` and `Wine/bin/Arknights`, replaces `winemetal.so`, `winemetal.dll`, and the builtin `d3d10core.dll`, `d3d11.dll`, and `dxgi.dll` modules with our locally built macOS 26.5 DXMT build, and stages the native-loader copies under `DXMT/x64/` outside the signed `Arknights.app` bundle. The wrapper renames riverfog's `wine.app` to `Arknights.app`. macOS labels the game process in the Dock with the bundle folder name, so the rename shows the game name instead of `wine`. The wrapper also repoints every symlink that named the old bundle.
 
 ## DXMT
 
-The release workflow builds DXMT from `lanes.native-arm64.sources.dxmt` at commit `647b0020ba5764e5593b12407afd76964fa11e20` with `MACOSX_DEPLOYMENT_TARGET=26.5`. It also builds a minimal Wine tree from `lanes.native-arm64.sources.wine` for the import libraries. That build tree is a build dependency and is never shipped. The macOS driver `winemac.so` comes from the external tree. The old external `dxmt-experimental-v1` artifact is not used.
+The release workflow builds DXMT from `lanes.native-arm64.sources.dxmt` at commit <!-- pin:dxmt.commit|code -->`0060b56d03e841f345dd6c261342b43a8cf8ad4a`<!-- /pin --> with `MACOSX_DEPLOYMENT_TARGET=26.5`. It also builds a minimal Wine tree from `lanes.native-arm64.sources.wine` for the import libraries. That build tree is a build dependency and is never shipped. The macOS driver `winemac.so` comes from the external tree. The old external `dxmt-experimental-v1` artifact is not used.
 
 ## Entitlements and window chrome
 
 The `Arknights.app` loader, renamed from `wine.app`, is Developer ID signed by team `QNY65H4MK6`, identifier `com.riverfog7.wine`, with `com.apple.developer.cross-architecture-support` and a distribution profile. Adding files outside the bundle does not invalidate that signature. The wrapper keeps the loader byte-identical. The signature covers the bundle contents, not its folder name. Do not re-sign, relink, or replace the loader. Ad-hoc sign only wrapper-added unsigned files; the release workflow signs the locally built `winemetal.so`.
 
-| Entitlement                                                | Effect                                                                 |
-| ---------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Entitlement                                                | Effect                                                                                                                                                         |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `com.apple.developer.cross-architecture-support`           | Cross-architecture support, including the custom `x18` ABI on macOS 26.5 and newer. The loader can use the low 4 GB layout without relocating the shared page. |
-| `com.apple.developer.cross-architecture-support-unmanaged` | The free-account variant of the same capability.                       |
+| `com.apple.developer.cross-architecture-support-unmanaged` | The free-account variant of the same capability.                                                                                                               |
 
 Apple grants these entitlements only to approved signing identities. A profile binds one team, one App ID, and the Macs in the profile.
 

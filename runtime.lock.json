@@ -25,8 +25,8 @@
         },
         "dxmt": {
           "repository": "https://github.com/3Shain/dxmt.git",
-          "commit": "0df86108348bab2aaa5c4610a5eb63a9de9047ac",
-          "version": "0.80-408-g0df8610"
+          "commit": "0060b56d03e841f345dd6c261342b43a8cf8ad4a",
+          "version": "0.80-438-g0060b56"
         }
       },
       "base": {
@@ -98,14 +98,14 @@
         },
         "dxmt": {
           "repository": "https://github.com/3Shain/dxmt.git",
-          "commit": "647b0020ba5764e5593b12407afd76964fa11e20",
-          "version": "0.80"
+          "commit": "0060b56d03e841f345dd6c261342b43a8cf8ad4a",
+          "version": "0.80-438-g0060b56"
         }
       },
       "artifact": {
         "catalog": "wine",
-        "release": "wine-11-22-arm64-v0-7-2-alpha-3",
-        "sha256": "c5867d9f73e8f72492741cc937173ebbf39fe755afb7c3106cd004b9c101ad7d"
+        "release": "wine-11-22-arm64-v0-7-2-alpha-5",
+        "sha256": "d1c34e77084f0b432cb7e59777d42f879cc07a450a580dd8735c4bc3b8851cd7"
       },
       "interface": {
         "executables": [

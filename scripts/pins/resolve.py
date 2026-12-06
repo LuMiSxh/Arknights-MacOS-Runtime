@@ -263,8 +263,14 @@ def apply_state(lock: dict[str, Any], component: str, state: Any) -> None:
         lock["lanes"][NATIVE_ARM64_TARGET]["artifact"].update(
             release=state.release, sha256=state.sha256
         )
-    elif component in ("wine", "dxmt"):
-        lane["sources"][component].update(commit=state.commit, version=state.version)
+    elif component == "dxmt":
+        for target_lane in lock["lanes"].values():
+            if "dxmt" in target_lane.get("sources", {}):
+                target_lane["sources"]["dxmt"].update(
+                    commit=state.commit, version=state.version
+                )
+    elif component == "wine":
+        lane["sources"]["wine"].update(commit=state.commit, version=state.version)
     elif component == "base":
         artifact = lane["base"]
         artifact.update(url=state.url, sha256=state.sha256)

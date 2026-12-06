@@ -422,6 +422,36 @@ def test_assemble_clears_the_wine_dos_stub(tmp_path):
         assert file.read(len(CLEARED_DOS_STUB)) == CLEARED_DOS_STUB
 
 
+def test_assemble_replaces_upstream_dxmt_and_winemetal(tmp_path):
+    wine_root, dxmt_root = _build_external_trees(tmp_path)
+    (wine_root / "lib/wine/aarch64-unix/winemetal.so").write_bytes(b"upstream so")
+    (wine_root / "lib/wine/aarch64-windows/winemetal.dll").write_bytes(b"upstream dll")
+    for name in ("d3d10core.dll", "d3d11.dll", "dxgi.dll"):
+        (wine_root / "lib/wine/aarch64-windows" / name).write_bytes(
+            b"upstream " + name.encode()
+        )
+
+    layout = assemble(
+        wine_root,
+        dxmt_root,
+        tmp_path / "Libraries",
+        archive_root=tmp_path,
+        interface=_interface(),
+    )
+
+    assert (
+        layout / "Wine/lib/wine/aarch64-unix/winemetal.so"
+    ).read_bytes() == b"winemetal.so payload"
+    assert (
+        layout / "Wine/lib/wine/aarch64-windows/winemetal.dll"
+    ).read_bytes() == b"winemetal.dll payload"
+    builtin_d3d11 = (layout / "Wine/lib/wine/aarch64-windows/d3d11.dll").read_bytes()
+    assert builtin_d3d11[64 : 64 + 17] == b"Wine builtin DLL\0"
+    assert builtin_d3d11.endswith(b"d3d11.dll")
+    native_d3d11 = (layout / "DXMT/x64/d3d11.dll").read_bytes()
+    assert native_d3d11[64 : 64 + len(CLEARED_DOS_STUB)] == CLEARED_DOS_STUB
+
+
 def test_assemble_rejects_a_symlink_escape(tmp_path):
     _, dxmt_root = _build_external_trees(tmp_path)
     wine_root = tmp_path / "escape"
