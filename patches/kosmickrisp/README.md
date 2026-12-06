@@ -7,24 +7,25 @@ patches are not part of the runtime build yet.
 Mesa pin: `6faf5977d56fb4d7b859a6047590e30b2573f811` (`main`). See
 [provenance.md](provenance.md).
 
-| Number | File | Purpose | Gate variable | Default |
-| ------ | ---- | ------- | ------------- | ------- |
-| 0001 | `0001-kk-keep-the-allocation-cap-on-macOS-27.patch` | Keep the 95% allocation cap on macOS 27 | not applicable | always on |
-| 0002 | `0002-kk-commit-the-residency-set-only-when-it-changed.patch` | Commit the residency set only when it changed | not applicable | always on |
-| 0003 | `0003-kk-add-opt-in-event-tracing-for-kernel-GPU-driver-fa.patch` | Trace memory, residency, submit, and completion events | `LMISXH_AKMOCL_KK_TRACE` | off |
-| 0004 | `0004-kk-recycle-freed-BOs-in-a-device-cache.patch` | Reuse freed BOs from a device cache | not applicable | always on |
-| 0005 | `0005-kk-attach-residency-sets-per-command-buffer.patch` | Attach residency sets to command buffers, never to the queue | not applicable | always on |
-| 0006 | `0006-kk-give-workgroup-barriers-device-scope-when-NIR-ask.patch` | Give workgroup barriers device scope when NIR asks for it | not applicable | always on |
-| 0007 | `0007-wsi-metal-refcount-layer-residency-attaches-and-trac.patch` | Count layer residency attaches; trace layer sets | `LMISXH_AKMOCL_KK_DRAWABLE_RESIDENCY`, `LMISXH_AKMOCL_KK_TRACE` | layer set not attached |
-| 0008 | `0008-kk-bound-frame-latency-handle-device-loss-and-trace-.patch` | Drawable residency, frame cap, device-lost handling, commit tracing | `LMISXH_AKMOCL_KK_DRAWABLE_RESIDENCY`, `LMISXH_AKMOCL_KK_MAX_FRAME_LATENCY`, `LMISXH_AKMOCL_KK_DEBUG_LOSE_AFTER` | `cmdbuf`, 1, off |
-| 0009 | `0009-kk-add-GPU-hang-tooling.patch` | Find the hanging encoder and shader | `LMISXH_AKMOCL_KK_TRACE` plus the variables under Debugging | off |
-| 0010 | `0010-kk-fence-device-memory-around-global-and-image-atomi.patch` | Fence device memory around global and image atomics | not applicable | always on |
-| 0011 | `0011-kk-keep-compiled-shaders-in-the-Mesa-disk-cache-acro.patch` | Keep compiled shaders in the Mesa disk cache | `MESA_SHADER_CACHE_DISABLE`, `MESA_SHADER_CACHE_DIR` | cache on |
+| Number | File                                                              | Purpose                                                             | Gate variable                                                                                                    | Default                |
+| ------ | ----------------------------------------------------------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| 0001   | `0001-kk-keep-the-allocation-cap-on-macOS-27.patch`               | Keep the 95% allocation cap on macOS 27                             | not applicable                                                                                                   | always on              |
+| 0002   | `0002-kk-commit-the-residency-set-only-when-it-changed.patch`     | Commit the residency set only when it changed                       | not applicable                                                                                                   | always on              |
+| 0003   | `0003-kk-add-opt-in-event-tracing-for-kernel-GPU-driver-fa.patch` | Trace memory, residency, submit, and completion events              | `LMISXH_AKMOCL_KK_TRACE`                                                                                         | off                    |
+| 0004   | `0004-kk-recycle-freed-BOs-in-a-device-cache.patch`               | Reuse freed BOs from a device cache                                 | not applicable                                                                                                   | always on              |
+| 0005   | `0005-kk-attach-residency-sets-per-command-buffer.patch`          | Attach residency sets to command buffers, never to the queue        | not applicable                                                                                                   | always on              |
+| 0006   | `0006-kk-give-workgroup-barriers-device-scope-when-NIR-ask.patch` | Give workgroup barriers device scope when NIR asks for it           | not applicable                                                                                                   | always on              |
+| 0007   | `0007-wsi-metal-refcount-layer-residency-attaches-and-trac.patch` | Count layer residency attaches; trace layer sets                    | `LMISXH_AKMOCL_KK_DRAWABLE_RESIDENCY`, `LMISXH_AKMOCL_KK_TRACE`                                                  | layer set not attached |
+| 0008   | `0008-kk-bound-frame-latency-handle-device-loss-and-trace-.patch` | Drawable residency, frame cap, device-lost handling, commit tracing | `LMISXH_AKMOCL_KK_DRAWABLE_RESIDENCY`, `LMISXH_AKMOCL_KK_MAX_FRAME_LATENCY`, `LMISXH_AKMOCL_KK_DEBUG_LOSE_AFTER` | `cmdbuf`, 1, off       |
+| 0009   | `0009-kk-add-GPU-hang-tooling.patch`                              | Find the hanging encoder and shader                                 | `LMISXH_AKMOCL_KK_TRACE` plus the variables under Debugging                                                      | off                    |
+| 0010   | `0010-kk-fence-device-memory-around-global-and-image-atomi.patch` | Fence device memory around global and image atomics                 | not applicable                                                                                                   | always on              |
+| 0011   | `0011-kk-keep-compiled-shaders-in-the-Mesa-disk-cache-acro.patch` | Keep compiled shaders in the Mesa disk cache                        | `MESA_SHADER_CACHE_DISABLE`, `MESA_SHADER_CACHE_DIR`                                                             | cache on               |
+| 0012   | `0012-kk-isolate-the-Metal-shader-cache-per-Vulkan-applica.patch` | Isolate the Metal shader cache per Vulkan application               | `LMISXH_AKMOCL_KK_METAL_CACHE`, `LMISXH_AKMOCL_KK_METAL_CACHE_DIR`                                               | isolated               |
 
 Patches 0001 to 0005 and 0007 are fixes for the residency fault. Patch 0006 fixes the GPU
 hang in Arknights: Endfield. Patch 0008 mixes fixes, one experiment (the frame cap), and
 diagnostics. Patch 0009 is a diagnostic. Patch 0010 fixes FSR3 frame generation stripes.
-Patch 0011 is a performance fix. The README labels each part below.
+Patches 0011 and 0012 are performance fixes. The README labels each part below.
 
 ## 0001 Allocation cap
 
@@ -52,18 +53,18 @@ Each event is one line on stderr:
 kk-trace: <ms> tid=<thread> <event> <fields>
 ```
 
-| Event | Fields |
-| ----- | ------ |
+| Event                 | Fields                                                                                                             |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `bo-alloc`, `bo-free` | `site`, `kind` (`heap` or `buffer`), `size`, `bo_total`, `live_allocations`, `device_allocated`, `recommended_max` |
-| `bo-reuse` | `site`, `size` |
-| `bo-cache-evict` | `size` |
-| `cap-rejected` | `size`, `used`, `limit` |
-| `residency-rebuild` | `set`, `allocations`, `allocated`, `generation` |
-| `residency-reuse` | `set`, `generation` |
-| `residency-pool-grow` | `size` |
-| `submit` | `queue`, `command_buffers` |
-| `complete` | `status` (`ok` or `error`); on error `domain`, `code`, `description`, `detail` |
-| `device-lost` | `error` |
+| `bo-reuse`            | `site`, `size`                                                                                                     |
+| `bo-cache-evict`      | `size`                                                                                                             |
+| `cap-rejected`        | `size`, `used`, `limit`                                                                                            |
+| `residency-rebuild`   | `set`, `allocations`, `allocated`, `generation`                                                                    |
+| `residency-reuse`     | `set`, `generation`                                                                                                |
+| `residency-pool-grow` | `size`                                                                                                             |
+| `submit`              | `queue`, `command_buffers`                                                                                         |
+| `complete`            | `status` (`ok` or `error`); on error `domain`, `code`, `description`, `detail`                                     |
+| `device-lost`         | `error`                                                                                                            |
 
 `site` names the caller: `memory`, `import`, `descriptor-pool`, `cmd-bo`, `cmd-large`,
 `query-pool`, `query-table`, `event`, or `heap`. `bo-alloc` and `bo-free` do not print for a
@@ -209,20 +210,44 @@ held about 601 MB in 27,000 entries.
 Set `MESA_SHADER_CACHE_DISABLE=1` to turn the cache off. `MESA_SHADER_CACHE_DIR` moves it.
 Both work as they do for other Mesa drivers.
 
+## 0012 Metal shader cache isolation and FD_CLOEXEC
+
+Apple Metal locks the lowest unlocked `libraries[N].data` shard in a process's shader cache
+directory. It reads only that shard and never reads sibling shards. When multiple Wine
+processes share `org.winehq.wine/com.apple.metal`, background processes hold lower shards.
+A game then lands on a different shard between launches and recompiles its Metal libraries.
+
+Apple Metal also opens `libraries.data` and `libraries.list` without `O_CLOEXEC`. Child
+processes spawned by the game inherit those file descriptors and keep slot 0 locked if they
+outlive the game or if the game restarts in-session.
+
+The patch resolves `MTLSetShaderCachePath` and `MTLGetShaderCachePath` with `dlsym`. In
+`kk_CreateInstance`, before `MTLCopyAllDevices()` latches the default cache path, it moves
+named Vulkan applications to `$(getconf DARWIN_USER_CACHE_DIR)kk/<app>/com.apple.metal`,
+where `<app>` is the sanitized `VkApplicationInfo.pApplicationName`. Unnamed instances stay
+on the default Metal cache, so helper or probe processes do not lock a named application's
+shard. After the first Metal library compiles, the driver enumerates its open vnode FDs
+under the active Metal shader cache directory and marks them `FD_CLOEXEC` once per process.
+
+`LMISXH_AKMOCL_KK_METAL_CACHE` defaults on (unset or `1`). Any other value turns both cache
+isolation and `FD_CLOEXEC` marking off. `LMISXH_AKMOCL_KK_METAL_CACHE_DIR` sets an explicit
+cache directory (absolute, or relative to `DARWIN_USER_CACHE_DIR`). With
+`LMISXH_AKMOCL_KK_TRACE=1`, the driver logs `metal-cache` and `metal-cache-cloexec` lines.
+
 ## Debugging
 
 All tools are off unless their variable is set. The ledger and breadcrumbs need
 `LMISXH_AKMOCL_KK_TRACE=1`.
 
-| Variable | Effect |
-| -------- | ------ |
-| `LMISXH_AKMOCL_KK_BREADCRUMBS=1` | The GPU writes a marker after each finished encoder. |
-| `LMISXH_AKMOCL_KK_BREADCRUMBS=draw` | Also writes one marker per compute dispatch. Render draws get no marker. It adds barriers and serializes dispatches. It also copies the group counts of each indirect dispatch on the GPU. The ledger prints them as `hang-ledger-indirect` lines with the flag `ok`, `ZERO`, or `HUGE`. |
-| `LMISXH_AKMOCL_KK_PROBE_SHADER=<hex>` | Injects counters into the compute kernel with this MSL hash. It prints `probe`, `probe-groups`, and `probe-group` lines with loop passes, valid loads, and empty slot loads for each dispatch and threadgroup. It needs `LMISXH_AKMOCL_KK_TRACE=1`. It fits only the work queue kernel `cs:a4d6ecae71cb1b11` of Arknights: Endfield. Any other kernel prints `probe-inject-failed`. |
-| `LMISXH_AKMOCL_KK_SHADER_DUMP=<dir>` | Writes `<hash>.metal`, `<hash>.nir.txt`, and `<hash>.json` per shader, and `pipeline-<hash>.json` per pipeline. It keeps existing files. |
-| `LMISXH_AKMOCL_KK_SKIP_SHADERS=<hex>,...` | Drops draws and dispatches that use a listed shader hash. |
-| `LMISXH_AKMOCL_KK_SKIP_PIPELINES=<hex>,...` | Drops them by pipeline hash. It prints `skip-draw` once per pipeline. |
-| `LMISXH_AKMOCL_KK_DEBUG_LOSE_AFTER=<n>` | Forces a device loss after n submits. Run the app under `timeout 5`, because it may keep spinning. |
+| Variable                                    | Effect                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `LMISXH_AKMOCL_KK_BREADCRUMBS=1`            | The GPU writes a marker after each finished encoder.                                                                                                                                                                                                                                                                                                                                |
+| `LMISXH_AKMOCL_KK_BREADCRUMBS=draw`         | Also writes one marker per compute dispatch. Render draws get no marker. It adds barriers and serializes dispatches. It also copies the group counts of each indirect dispatch on the GPU. The ledger prints them as `hang-ledger-indirect` lines with the flag `ok`, `ZERO`, or `HUGE`.                                                                                            |
+| `LMISXH_AKMOCL_KK_PROBE_SHADER=<hex>`       | Injects counters into the compute kernel with this MSL hash. It prints `probe`, `probe-groups`, and `probe-group` lines with loop passes, valid loads, and empty slot loads for each dispatch and threadgroup. It needs `LMISXH_AKMOCL_KK_TRACE=1`. It fits only the work queue kernel `cs:a4d6ecae71cb1b11` of Arknights: Endfield. Any other kernel prints `probe-inject-failed`. |
+| `LMISXH_AKMOCL_KK_SHADER_DUMP=<dir>`        | Writes `<hash>.metal`, `<hash>.nir.txt`, and `<hash>.json` per shader, and `pipeline-<hash>.json` per pipeline. It keeps existing files.                                                                                                                                                                                                                                            |
+| `LMISXH_AKMOCL_KK_SKIP_SHADERS=<hex>,...`   | Drops draws and dispatches that use a listed shader hash.                                                                                                                                                                                                                                                                                                                           |
+| `LMISXH_AKMOCL_KK_SKIP_PIPELINES=<hex>,...` | Drops them by pipeline hash. It prints `skip-draw` once per pipeline.                                                                                                                                                                                                                                                                                                               |
+| `LMISXH_AKMOCL_KK_DEBUG_LOSE_AFTER=<n>`     | Forces a device loss after n submits. Run the app under `timeout 5`, because it may keep spinning.                                                                                                                                                                                                                                                                                  |
 
 A shader hash is the first 8 bytes of the BLAKE3 hash of the generated MSL. A pipeline hash
 covers all stage hashes. Precompiled kernels appear as `c0de0000000000NN`, where `NN` is the
@@ -273,6 +298,19 @@ MTL4 has no encoder execution status. The classic command buffer offers
 4. Root cause: `nir_to_msl.c` dropped the device memory scope of workgroup barriers, so only
    threadgroup memory was ordered. Patch 0006 adds the device scope fence.
 5. Arknights: Endfield now runs on Vulkan through this driver.
+
+### 2026-12-06
+
+1. Concurrent disjoint Metal shader compile tests proved that Metal reads only the single
+   `libraries[N].data` shard a process locks and never reads sibling shards.
+2. Multiple Wine processes shared `org.winehq.wine/com.apple.metal/32024`, creating seven
+   shards (`libraries.data` to `libraries6.data`) and causing warm launches to miss cached
+   shaders.
+3. `MTLSetShaderCachePath` succeeds on macOS 27 when called before `MTLCopyAllDevices()` or
+   `MTLCreateSystemDefaultDevice()`. Metal also opens `libraries.data` and `libraries.list`
+   without `O_CLOEXEC` on first library compile, leaking those FDs into child processes.
+   Patch 0012 isolates each named Vulkan application into `kk/<app>/com.apple.metal` and
+   marks open Metal cache FDs `FD_CLOEXEC` after the first library compiles.
 
 The frame-latency cap and the forced loss are candidates to drop. The other trace events and
 hang tools are diagnostics, and a release build can drop them too.

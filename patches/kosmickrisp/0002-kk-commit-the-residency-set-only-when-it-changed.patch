@@ -1,7 +1,7 @@
 From 47fba6e2184ed5c1e01c71599c67cb9f9c48f0f2 Mon Sep 17 00:00:00 2001
 From: LuMiSxh <76248448+LuMiSxh@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 14:11:41 +0100
-Subject: [PATCH 02/11] kk: commit the residency set only when it changed
+Subject: [PATCH 02/12] kk: commit the residency set only when it changed
 
 Every submit committed the device-wide residency set and requested
 residency for all of its allocations. The set is attached to the queue,

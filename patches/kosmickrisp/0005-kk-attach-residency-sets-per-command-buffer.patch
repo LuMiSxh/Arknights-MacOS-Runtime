@@ -1,7 +1,7 @@
 From d14eb82c6d31bdea2fe83fe9df65a85dc269c98e Mon Sep 17 00:00:00 2001
 From: LuMiSxh <76248448+LuMiSxh@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 14:42:20 +0100
-Subject: [PATCH 05/11] kk: attach residency sets per command buffer
+Subject: [PATCH 05/12] kk: attach residency sets per command buffer
 
 Mutating and committing a residency set that is attached to the queue faults the kernel GPU driver while earlier command buffers are still being prepared. Keep the list of live allocations on the device and mirror it into a small pool of residency sets, each attached to the command buffers that use it. A set is rebuilt only while no command buffer using it is in flight, so a set that earlier work may be preparing is never changed. Metal ignores a residency set declared after endCommandBuffer, so a command buffer takes its set just before it ends and keeps it in use until its completion handler runs. Drop the queue-level residency set.
 ---

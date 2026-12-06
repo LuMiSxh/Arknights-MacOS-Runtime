@@ -1,7 +1,7 @@
 From dc81237d587bc6c0a3218a7118cbbeed01166cd0 Mon Sep 17 00:00:00 2001
 From: LuMiSxh <76248448+LuMiSxh@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 18:59:43 +0100
-Subject: [PATCH 08/11] kk: bound frame latency, handle device loss and trace
+Subject: [PATCH 08/12] kk: bound frame latency, handle device loss and trace
  commits
 
 Give each drawable a residency set of its own, owned by the command buffer, so Core Animation mutating the layer set while earlier work is in flight can no longer fault the kernel GPU driver (LMISXH_AKMOCL_KK_DRAWABLE_RESIDENCY=cmdbuf is the default, layer restores the old behaviour). Keep the per-command-buffer residency sets of the previous patch as the only residency path: a set attached to the queue and changed at commit time races command buffer preparation and faults the kernel GPU driver. Cap the presented frames that are still incomplete (LMISXH_AKMOCL_KK_MAX_FRAME_LATENCY, default 1, 0 disables it). After a device loss, make submit, acquire and present return VK_ERROR_DEVICE_LOST at once and drop the drawables, and pause 4 ms on the acquire path so a retrying display link does not spin. LMISXH_AKMOCL_KK_DEBUG_LOSE_AFTER=N forces a loss after N submits when tracing. With tracing on, log commit and completion with sequence numbers and the wait and signal events, host waits, and a watchdog that names commits in flight for over 2 s.

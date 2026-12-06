@@ -1,7 +1,7 @@
 From 5ed452daf581e72a5a59fabafe777965397829cc Mon Sep 17 00:00:00 2001
 From: LuMiSxh <76248448+LuMiSxh@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 14:33:40 +0100
-Subject: [PATCH 04/11] kk: recycle freed BOs in a device cache
+Subject: [PATCH 04/12] kk: recycle freed BOs in a device cache
 
 Creating and destroying a heap changes the device residency set on almost every submit, which faults the kernel GPU driver while earlier command buffers are still being prepared. Keep freed heap BOs of up to 64 MB in an exact-size cache of up to 256 MB, with their residency entries, and reuse them before checking the allocation cap. Imported BOs are never cached.
 ---

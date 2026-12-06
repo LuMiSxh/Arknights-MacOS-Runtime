@@ -1,7 +1,7 @@
 From 8c5d505607f9e6b91a06a8b5c53c4c6bd7cbf12c Mon Sep 17 00:00:00 2001
 From: LuMiSxh <76248448+LuMiSxh@users.noreply.github.com>
 Date: Tue, 1 Dec 2026 08:49:59 +0100
-Subject: [PATCH 10/11] kk: fence device memory around global and image atomics
+Subject: [PATCH 10/12] kk: fence device memory around global and image atomics
 
 AMD FidelityFX SPD lets the last group read what the other groups wrote to a coherent image, ordered only by a relaxed atomic on a global counter. Metal orders nothing between the image write and that atomic, which left FSR3 frame generation with stripes. Emit a device-scope seq_cst fence over device and texture memory before and after every global and bindless image atomic, as the barrier fences already do. Shared atomics get no fence.
 ---

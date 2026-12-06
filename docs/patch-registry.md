@@ -171,6 +171,16 @@ These patches target Mesa `6faf5977d56fb4d7b859a6047590e30b2573f811`. They are n
 - Manual gate: The second launch of Arknights: Endfield compiles almost no shaders; the first launch takes about 2 minutes
 - Removal: Drop when upstream KosmicKrisp keeps a disk cache for the device
 
+- ID: `kk-metal-shader-cache-isolation`
+- File: `patches/kosmickrisp/0012-kk-isolate-the-Metal-shader-cache-and-mark-its-FDs-c.patch`
+- Source/author: Original runtime change
+- License: MIT (Mesa)
+- Gate: `LMISXH_AKMOCL_KK_METAL_CACHE` (default on: unset or exactly `1`); `LMISXH_AKMOCL_KK_METAL_CACHE_DIR` overrides the directory; `LMISXH_AKMOCL_KK_TRACE=1` logs `metal-cache` and `metal-cache-cloexec`
+- Inactive behavior: Metal uses the default process cache path and leaves `libraries.data` and `libraries.list` inheritable across `exec`
+- Automated gate: Clean `git am`; Mesa build; concurrent named Vulkan processes write separate slot-0 `libraries.data` shards without creating `libraries1.data`, and spawned children inherit 0 Metal cache FDs
+- Manual gate: Arknights: Endfield holds its isolated slot-0 `libraries.data` without leaking FDs into `PlatformProcess.exe` or `CefViewWing.exe`, and hits cached Metal libraries on the next launch
+- Removal: Drop when upstream KosmicKrisp isolates the Metal shader cache and Apple Metal opens cache shards with `O_CLOEXEC` or reads across shards
+
 ## ACE
 
 Each ACE patch has one default-on gate, `LMISXH_AKMOCL_<NAME>`: unset or exactly `1` keeps the route on, and any other value keeps Wine's normal route. There is no master switch. Every patch requires hash verification and clean application. All four are Endfield FineWine ports ([provenance](../patches/wine/provenance.md)).
@@ -306,14 +316,14 @@ The patch turns the feature off for the whole process when the program is `Platf
 
 The `native-arm64` lane carries these patches. The release verifier checks that this page names each one:
 
-| Patch                                                    | Gate                | Default    |
-| -------------------------------------------------------- | ------------------- | ---------- |
-| `fex-arm64ec-restore-carried-eflags`                     | `_EFLAGS`           | on         |
-| `wine-ntdll-carry-eflags-af-df`                          | `_EFLAGS`           | on         |
-| `wine-ntdll-hybrid-thread-entry`                         | `_HYBRID_THREAD`    | on         |
-| `wine-ntdll-name-the-macos-loader-link-after-the-application` | `_LOADER_LINK`  | on         |
-| `wine-winemac-name-the-application-menu-after-the-program`    | `_LOADER_LINK`  | on         |
-| `wine-ntdll-promote-cx-unix-environment-variables`       | none                | always on  |
+| Patch                                                         | Gate             | Default   |
+| ------------------------------------------------------------- | ---------------- | --------- |
+| `fex-arm64ec-restore-carried-eflags`                          | `_EFLAGS`        | on        |
+| `wine-ntdll-carry-eflags-af-df`                               | `_EFLAGS`        | on        |
+| `wine-ntdll-hybrid-thread-entry`                              | `_HYBRID_THREAD` | on        |
+| `wine-ntdll-name-the-macos-loader-link-after-the-application` | `_LOADER_LINK`   | on        |
+| `wine-winemac-name-the-application-menu-after-the-program`    | `_LOADER_LINK`   | on        |
+| `wine-ntdll-promote-cx-unix-environment-variables`            | none             | always on |
 
 The FEX patch shares `LMISXH_AKMOCL_EFLAGS` with Wine patch `0001`, and both use the same opt-out
 semantics. `0001` and `0002` default on: unset or exactly `1` keeps the patch on. `0016` and `0017`

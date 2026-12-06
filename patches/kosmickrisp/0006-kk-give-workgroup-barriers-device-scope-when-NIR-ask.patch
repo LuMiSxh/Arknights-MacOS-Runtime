@@ -1,7 +1,7 @@
 From 857a5316b97f1c302a1cc542a03bc3fe3911e39a Mon Sep 17 00:00:00 2001
 From: LuMiSxh <76248448+LuMiSxh@users.noreply.github.com>
 Date: Mon, 30 Nov 2026 20:16:58 +0100
-Subject: [PATCH 06/11] kk: give workgroup barriers device scope when NIR asks
+Subject: [PATCH 06/12] kk: give workgroup barriers device scope when NIR asks
  for it
 
 Metal's threadgroup_barrier() and simdgroup_barrier() order memory only at their own scope. NIR barriers with workgroup or subgroup execution scope and device or queue family memory scope lost the device scope, so writes in one threadgroup stayed invisible to another that spun on them, which hung the GPU. Emit atomic_thread_fence() at device scope for the global, ssbo and image modes before and after such a barrier.
