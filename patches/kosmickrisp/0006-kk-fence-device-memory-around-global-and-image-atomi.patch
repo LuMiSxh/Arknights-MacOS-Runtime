@@ -1,4 +1,4 @@
-From 1e3785c32551037a04078f32396bbfc12f8ed4d4 Mon Sep 17 00:00:00 2001
+From 0ece302333778850ae3cf4cc1cd94b56f53709bf Mon Sep 17 00:00:00 2001
 From: LuMiSxh <76248448+LuMiSxh@users.noreply.github.com>
 Date: Tue, 1 Dec 2026 08:49:59 +0100
 Subject: [PATCH 6/8] kk: fence device memory around global and image atomics

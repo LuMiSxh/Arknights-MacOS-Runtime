@@ -1,4 +1,4 @@
-From 8c71652c8fbd7304df07c74eb7175d6d8652b963 Mon Sep 17 00:00:00 2001
+From 0f69ce3c6564a4503bd424d3dfd40533e6d780c2 Mon Sep 17 00:00:00 2001
 From: LuMiSxh <76248448+LuMiSxh@users.noreply.github.com>
 Date: Tue, 1 Dec 2026 08:53:12 +0100
 Subject: [PATCH 7/8] kk: keep compiled shaders in the Mesa disk cache across

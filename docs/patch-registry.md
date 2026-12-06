@@ -102,14 +102,14 @@ These patches target Mesa `aef7195d4f0eb45087c1d3c2baa596595efe6d96`. They are n
 - Removal: Drop when upstream KosmicKrisp emits device scope fences for workgroup barriers
 
 - ID: `kk-drawable-residency-device-loss`
-- File: `patches/kosmickrisp/0005-kk-attach-drawable-residency-per-command-buffer-and-.patch`
+- File: `patches/kosmickrisp/0005-kk-attach-drawable-residency-bound-frame-latency-and.patch`
 - Source/author: Original runtime change
 - License: MIT (Mesa)
-- Gate: Always on
-- Inactive behavior: Not applicable
-- Automated gate: Clean `git am`; Mesa build
-- Manual gate: A game session shows no WindowServer freeze and no kernel prepare fault; device loss returns `VK_ERROR_DEVICE_LOST` without a CPU spin
-- Removal: Drop when upstream attaches drawable residency per command buffer and fails fast on device loss
+- Gate: `LMISXH_AKMOCL_KK_MAX_FRAME_LATENCY` (default `2`; `0` disables the frame-latency cap; drawable residency and device-loss fast-fail are always on)
+- Inactive behavior: `LMISXH_AKMOCL_KK_MAX_FRAME_LATENCY=0` removes the acquire-side in-flight frame cap while keeping per-command-buffer drawable residency and device-loss fast-fail active
+- Automated gate: Clean `git am`; Mesa build; `vkcube` renders with default and `LMISXH_AKMOCL_KK_MAX_FRAME_LATENCY=0`
+- Manual gate: A game session shows no WindowServer freeze and no kernel prepare fault; frame pacing stays flat on a 3-drawable `IMMEDIATE` swapchain; device loss returns `VK_ERROR_DEVICE_LOST` without a CPU spin
+- Removal: Drop when upstream attaches drawable residency per command buffer, bounds swapchain frame latency, and fails fast on device loss
 
 - ID: `kk-atomic-device-fences`
 - File: `patches/kosmickrisp/0006-kk-fence-device-memory-around-global-and-image-atomi.patch`

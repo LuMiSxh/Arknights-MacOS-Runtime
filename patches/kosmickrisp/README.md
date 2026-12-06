@@ -13,14 +13,14 @@ Mesa pin: `aef7195d4f0eb45087c1d3c2baa596595efe6d96` (`main`). See
 | 0002   | `0002-kk-recycle-freed-BOs-in-a-device-cache.patch`               | Reuse and zero freed BOs from a device cache                  | not applicable                                                     | always on |
 | 0003   | `0003-kk-attach-residency-sets-per-command-buffer.patch`          | Attach residency sets to command buffers, never to the queue  | not applicable                                                     | always on |
 | 0004   | `0004-kk-give-workgroup-barriers-device-scope-when-NIR-ask.patch` | Give workgroup barriers device scope when NIR asks for it     | not applicable                                                     | always on |
-| 0005   | `0005-kk-attach-drawable-residency-per-command-buffer-and-.patch` | Attach drawable residency per command buffer; fail fast       | not applicable                                                     | always on |
+| 0005   | `0005-kk-attach-drawable-residency-bound-frame-latency-and.patch` | Attach drawable residency, bound frame latency, fail fast     | `LMISXH_AKMOCL_KK_MAX_FRAME_LATENCY`                               | `2`       |
 | 0006   | `0006-kk-fence-device-memory-around-global-and-image-atomi.patch` | Fence device memory around global and image atomics           | not applicable                                                     | always on |
 | 0007   | `0007-kk-keep-compiled-shaders-in-the-Mesa-disk-cache-acro.patch` | Keep compiled shaders in the Mesa disk cache                  | `MESA_SHADER_CACHE_DISABLE`, `MESA_SHADER_CACHE_DIR`               | cache on  |
 | 0008   | `0008-kk-isolate-the-Metal-shader-cache-and-mark-its-FDs-c.patch` | Isolate the Metal shader cache and mark its FDs close-on-exec | `LMISXH_AKMOCL_KK_METAL_CACHE`, `LMISXH_AKMOCL_KK_METAL_CACHE_DIR` | isolated  |
 
-Patches 0001 to 0003 and 0005 fix the macOS 27 residency faults and device-loss spin. Patch
-0004 fixes the GPU hang in Arknights: Endfield. Patch 0006 fixes FSR3 frame generation memory
-ordering. Patches 0007 and 0008 keep shader caches warm across launches.
+Patches 0001 to 0003 and 0005 fix the macOS 27 residency faults, frame pacing, and device-loss
+spin. Patch 0004 fixes the GPU hang in Arknights: Endfield. Patch 0006 fixes FSR3 frame generation
+memory ordering. Patches 0007 and 0008 keep shader caches warm across launches.
 
 ## 0001 Allocation cap
 
@@ -82,13 +82,19 @@ thread_scope_device)` before and after such a barrier. The modes are the global,
 buffer, and image modes of the barrier. A barrier with no such mode gets no fence. The patch
 is always on and has no switch.
 
-## 0005 Drawable residency and device loss
+## 0005 Drawable residency, frame latency, and device loss
 
 Core Animation mutates the `CAMetalLayer` residency set while earlier command buffers are in
 flight, and `oldSwapchain` recreation detaches the shared set from the queue. The patch leaves
 `get_mtl4_command_queue` unset so WSI never attaches the layer set to the queue. Instead, WSI
 records the drawable present before `EndCommandBuffer`, and each command buffer makes its own
 drawable texture resident through a private residency set that never changes after commit.
+
+On a 3-drawable `IMMEDIATE` swapchain, uncapped acquire lets the CPU queue faster than the GPU
+finishes and creates a frame-time sawtooth. The patch counts presented frames whose GPU work
+has not yet completed and waits before acquire when the count reaches the cap.
+`LMISXH_AKMOCL_KK_MAX_FRAME_LATENCY` sets the cap (default `2`; `0` turns the cap off;
+negative or non-numeric values fall back to `2`).
 
 After a device loss, submit, acquire, and present return `VK_ERROR_DEVICE_LOST` at once. A
 skipped submit or present drops its drawables. The acquire path sleeps 4 ms so a retrying
@@ -173,12 +179,18 @@ cache directory (absolute, or relative to `DARWIN_USER_CACHE_DIR`). With
 2. Patch 0008 isolates each named Vulkan application into `kk/<app>/com.apple.metal` and
    marks open Metal cache FDs `FD_CLOEXEC` after the first library compiles.
 3. Testing with FSR3 frame generation showed that the earlier default `MAX_FRAME_LATENCY=1`
-   throttle starved the 3-drawable pipeline and caused black frames every second frame; raising
-   it to `2` reduced the flickers to periodic stalls with Metal HUD frame-interval spikes.
+   throttle starved the 3-drawable pipeline and caused black frames every second frame.
+   Removing the cap completely caused a 44 FPS sawtooth on `IMMEDIATE` present mode.
 4. The series was rebased to Mesa `aef7195d` and pruned from 12 patches to 8: the superseded
-   queue-residency commit patch, the event tracer, the layer residency fallback, the
-   frame-latency throttle, and the hang debugger were removed. Patch 0002 now zeroes recycled
-   BOs on reuse, and patch 0006 also fences `ACCESS_ATOMIC` global loads and stores.
+   queue-residency commit patch, the event tracer, the layer residency fallback, and the hang
+   debugger were removed. Patch 0002 zeroes recycled BOs on reuse, patch 0005 keeps
+   `LMISXH_AKMOCL_KK_MAX_FRAME_LATENCY` with default `2`, and patch 0006 also fences
+   `ACCESS_ATOMIC` global loads and stores.
+5. Restoring `LMISXH_AKMOCL_KK_MAX_FRAME_LATENCY=2` recovered flat 76 to 80 FPS pacing. With
+   TAAU upscaling and FSR3 frame generation off, flicker stopped completely (60 FPS flat, app
+   memory dropped from 37 GB to 23.7 GB). With FSR3 frame generation on, occasional dark 3D
+   frames (`~0.32x` sRGB, UI unchanged) remain; diagnostic runs ruled out Metal 4 encoder
+   barriers and `FIFO` present mode as the cause.
 
 ## Apply and build
 
