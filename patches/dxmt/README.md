@@ -8,8 +8,8 @@ These patches apply to the `rosetta-x86_64` target.
 
 ## 0001 Release present statistics
 
-Target DXMT <!-- pin:dxmt.commit|code -->`0df86108348bab2aaa5c4610a5eb63a9de9047ac`<!-- /pin -->
-(<!-- pin:dxmt.describe|code -->`v0.80-408-g0df8610`<!-- /pin -->, an unreleased
+Target DXMT <!-- pin:dxmt.commit|code -->`0060b56d03e841f345dd6c261342b43a8cf8ad4a`<!-- /pin -->
+(<!-- pin:dxmt.describe|code -->`v0.80-438-g0060b56`<!-- /pin -->, an unreleased
 post-<!-- pin:dxmt.tag -->0.80<!-- /pin --> canary).
 The patch is unconditional. It has no runtime flag.
 

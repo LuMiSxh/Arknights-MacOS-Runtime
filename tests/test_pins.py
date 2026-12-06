@@ -170,8 +170,11 @@ class UpdateTests(PinsTestCase):
 
         lock = self.lock_on_disk()
         lane = lock["lanes"]["rosetta-x86_64"]
+        arm_lane = lock["lanes"]["native-arm64"]
         self.assertEqual(lane["sources"]["wine"]["commit"], NEW_WINE)
         self.assertEqual(lane["sources"]["dxmt"]["version"], "0.81-12-gbbbbbbb")
+        self.assertEqual(arm_lane["sources"]["dxmt"]["commit"], NEW_DXMT)
+        self.assertEqual(arm_lane["sources"]["dxmt"]["version"], "0.81-12-gbbbbbbb")
         self.assertEqual(lane["base"]["recipe"]["commit"], NEW_RECIPE)
         self.assertEqual(lock["shared"]["nixpkgs"]["commit"], NEW_NIXPKGS)
         self.assertEqual(
@@ -300,6 +303,13 @@ class CheckTests(PinsTestCase):
         self.page.write_text(self.page.read_text().replace(current, "0.0"))
 
         self.assertEqual(self.check(), ["docs/page.md:1: pin:wine.version is stale"])
+
+    def test_worktrees_markdown_is_ignored(self) -> None:
+        worktree_doc = self.root / ".worktrees" / "other" / "README.md"
+        worktree_doc.parent.mkdir(parents=True)
+        worktree_doc.write_text("Wine <!-- pin:wine.version -->0.0<!-- /pin -->\n")
+
+        self.assertEqual(self.check(), [])
 
 
 if __name__ == "__main__":

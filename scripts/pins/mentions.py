@@ -39,7 +39,9 @@ ALLOWLIST: dict[str, tuple[str, ...]] = {
     "LICENSES/notices/dxmt-headers.txt": ("dxmt.commit", "dxmt.version"),
     "LICENSES/notices/dxmt-vendored.txt": ("dxmt.commit", "dxmt.version"),
 }
-SKIPPED_DIRECTORIES = frozenset((".git", ".venv", ".build", "node_modules"))
+SKIPPED_DIRECTORIES = frozenset(
+    (".git", ".venv", ".build", ".worktrees", "node_modules")
+)
 
 # Documentation may show marker syntax in a fenced block or in a code span.
 FENCE = re.compile(r"^(```|~~~).*?^\1[^\n]*$|`[^`\n]*`", re.MULTILINE | re.DOTALL)
