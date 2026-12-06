@@ -3,13 +3,10 @@
 ## Source pin
 
 - Upstream: [Mesa](https://gitlab.freedesktop.org/mesa/mesa), driver `src/kosmickrisp`
-- Mesa commit: `6faf5977d56fb4d7b859a6047590e30b2573f811` (`main`, "nvk: Fix alignment for
-  GetDeviceBufferMemoryRequirements()")
-- Series head: `cdc89dada2db277a9c77b02ae49bad18d98c4999` (`kk-endfield`, 12 patches)
-- Series tree: `8e1e13985c6e7f150bd7ca48f976e43d0089a7cb` (`kk-endfield^{tree}`)
-- License: MIT, matching the SPDX headers of the modified files and the new `kk_trace.c`
-  and `kk_trace.h`, and the new `kk_hang.c`, `kk_hang.h`, `kk_hang_probe.c`, and
-  `kk_hang_probe.h`
+- Mesa commit: `aef7195d4f0eb45087c1d3c2baa596595efe6d96` (`main`, "nv50/ci: update nv96 results")
+- Series head: `a0edf18acea5796ade7ea22c455db468c6badc98` (`kk-endfield`, 8 patches)
+- Series tree: `7f17a3a69e86ad9bfc5a9193c9bf2a93a7473f53` (`kk-endfield^{tree}`)
+- License: MIT, matching the SPDX headers of the modified files
 
 `runtime.lock.json` does not carry this pin. Its source components are fixed to `wine`,
 `dxmt`, and `fex`.
@@ -21,10 +18,11 @@ only runs there. The installed driver lives outside the runtime lanes.
 
 Original runtime changes by the runtime maintainers. They are not ported from another
 project. The patches come from the `kk-endfield` branch of a local Mesa clone through
-`git format-patch`. Patches 0006 to 0009 come from commits `857a5316`, `15d71b98`,
-`dc81237d`, and `d502897f` on top of `d14eb82c`. Patches 0010 and 0011 come from commits `8c5d5056`
-and `931c1f70` on top of `d502897f`. Patch 0012 comes from commit `cdc89dad` on top of
-`931c1f70`. The series applies cleanly to the pin and yields the same tree as `kk-endfield`.
+`git format-patch`. Commits `91916fe1`, `a93b6252`, `562f7e2c`, `9db693fa`, `072376f1`,
+`1e3785c3`, `8c71652c`, and `a0edf18a` sit directly on `aef7195d4f0eb45087c1d3c2baa596595efe6d96`.
+The pruned series drops the superseded queue-residency commit patch, the diagnostic event
+tracer, the layer residency refcount fallback, the frame-latency throttle, and the GPU hang
+debugger. The series applies cleanly to the pin and yields the same tree as `kk-endfield`.
 
 ## Missing integration
 

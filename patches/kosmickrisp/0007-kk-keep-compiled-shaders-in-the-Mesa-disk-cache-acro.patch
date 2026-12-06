@@ -1,7 +1,7 @@
-From 931c1f70232a4ffe5ce894266317141e90b1c559 Mon Sep 17 00:00:00 2001
+From 8c71652c8fbd7304df07c74eb7175d6d8652b963 Mon Sep 17 00:00:00 2001
 From: LuMiSxh <76248448+LuMiSxh@users.noreply.github.com>
 Date: Tue, 1 Dec 2026 08:53:12 +0100
-Subject: [PATCH 11/12] kk: keep compiled shaders in the Mesa disk cache across
+Subject: [PATCH 7/8] kk: keep compiled shaders in the Mesa disk cache across
  launches
 
 The physical device never created a disk cache, so vk_pipeline_cache had nowhere to store the serialized shaders and every launch redid the NIR to MSL work for each pipeline. Create it keyed by the driver build id and the position invariance setting, so a rebuilt driver never loads MSL from an older compiler. MESA_SHADER_CACHE_DISABLE and MESA_SHADER_CACHE_DIR apply as for other drivers. Create the device pipeline cache that the runtime consults when the application passes none. Check the lengths, string terminators and stage of a serialized shader before using them, so a damaged entry fails to deserialize and the shader is compiled again.
@@ -12,10 +12,10 @@ The physical device never created a disk cache, so vk_pipeline_cache had nowhere
  3 files changed, 36 insertions(+), 2 deletions(-)
 
 diff --git a/src/kosmickrisp/vulkan/kk_device.c b/src/kosmickrisp/vulkan/kk_device.c
-index 9b4fad9b..e3a51db1 100644
+index e7ed3813..3266bd1d 100644
 --- a/src/kosmickrisp/vulkan/kk_device.c
 +++ b/src/kosmickrisp/vulkan/kk_device.c
-@@ -315,6 +315,15 @@ kk_CreateDevice(VkPhysicalDevice physicalDevice,
+@@ -313,6 +313,15 @@ kk_CreateDevice(VkPhysicalDevice physicalDevice,
        dev->has_queue = true;
     }
  
@@ -31,7 +31,7 @@ index 9b4fad9b..e3a51db1 100644
     result = kk_device_init_meta(dev);
     if (result != VK_SUCCESS)
        goto fail_mem_cache;
-@@ -350,6 +359,8 @@ fail_query_table:
+@@ -346,6 +355,8 @@ fail_query_table:
  fail_meta:
     kk_device_finish_meta(dev);
  fail_mem_cache:
@@ -40,9 +40,9 @@ index 9b4fad9b..e3a51db1 100644
     if (dev->has_queue) {
        kk_queue_finish(dev, &dev->queue);
        dev->has_queue = false;
-@@ -392,6 +403,8 @@ kk_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
- 
-    kk_hang_device_finish(dev);
+@@ -386,6 +397,8 @@ kk_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
+    if (dev->heap)
+       kk_destroy_bo(dev, dev->heap);
  
 +   vk_pipeline_cache_destroy(dev->vk.mem_cache, NULL);
 +
@@ -50,7 +50,7 @@ index 9b4fad9b..e3a51db1 100644
        kk_queue_finish(dev, &dev->queue);
        dev->has_queue = false;
 diff --git a/src/kosmickrisp/vulkan/kk_physical_device.c b/src/kosmickrisp/vulkan/kk_physical_device.c
-index 01543dd4..93ad66dd 100644
+index fd1ce649..adf9eb02 100644
 --- a/src/kosmickrisp/vulkan/kk_physical_device.c
 +++ b/src/kosmickrisp/vulkan/kk_physical_device.c
 @@ -987,6 +987,18 @@ kk_physical_device_init_pipeline_cache(struct kk_physical_device *pdev)
@@ -73,10 +73,10 @@ index 01543dd4..93ad66dd 100644
  
  static void
 diff --git a/src/kosmickrisp/vulkan/kk_shader.c b/src/kosmickrisp/vulkan/kk_shader.c
-index 0bde82ba..f4f9d54f 100644
+index 5d47d73d..06de8fb7 100644
 --- a/src/kosmickrisp/vulkan/kk_shader.c
 +++ b/src/kosmickrisp/vulkan/kk_shader.c
-@@ -1897,6 +1897,14 @@ kk_msl_deserialize(struct blob_reader *blob, struct msl_compile_data *data)
+@@ -1874,6 +1874,14 @@ kk_msl_deserialize(struct blob_reader *blob, struct msl_compile_data *data)
  {
     const uint32_t entrypoint_length = blob_read_uint32(blob);
     const uint32_t code_length = blob_read_uint32(blob);
@@ -91,7 +91,7 @@ index 0bde82ba..f4f9d54f 100644
     data->entrypoint_name = ralloc_array(NULL, char, entrypoint_length);
     if (data->entrypoint_name == NULL)
        return VK_ERROR_OUT_OF_HOST_MEMORY;
-@@ -1908,7 +1916,8 @@ kk_msl_deserialize(struct blob_reader *blob, struct msl_compile_data *data)
+@@ -1885,7 +1893,8 @@ kk_msl_deserialize(struct blob_reader *blob, struct msl_compile_data *data)
     blob_copy_bytes(blob, (void *)data->entrypoint_name, entrypoint_length);
     blob_copy_bytes(blob, (void *)data->code, code_length);
  
@@ -101,7 +101,7 @@ index 0bde82ba..f4f9d54f 100644
        return VK_ERROR_INCOMPATIBLE_SHADER_BINARY_EXT;
  
     return VK_SUCCESS;
-@@ -1924,7 +1933,7 @@ kk_deserialize_shader(struct vk_device *vk_dev, struct blob_reader *blob,
+@@ -1901,7 +1910,7 @@ kk_deserialize_shader(struct vk_device *vk_dev, struct blob_reader *blob,
  
     struct kk_shader_info info;
     blob_copy_bytes(blob, &info, sizeof(info));

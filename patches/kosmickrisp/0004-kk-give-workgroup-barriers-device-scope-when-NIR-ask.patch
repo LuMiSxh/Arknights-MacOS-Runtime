@@ -1,7 +1,7 @@
-From 857a5316b97f1c302a1cc542a03bc3fe3911e39a Mon Sep 17 00:00:00 2001
+From 9db693faf3130c72c757b1b9d7b69cf1ac6aa66a Mon Sep 17 00:00:00 2001
 From: LuMiSxh <76248448+LuMiSxh@users.noreply.github.com>
 Date: Mon, 30 Nov 2026 20:16:58 +0100
-Subject: [PATCH 06/12] kk: give workgroup barriers device scope when NIR asks
+Subject: [PATCH 4/8] kk: give workgroup barriers device scope when NIR asks
  for it
 
 Metal's threadgroup_barrier() and simdgroup_barrier() order memory only at their own scope. NIR barriers with workgroup or subgroup execution scope and device or queue family memory scope lost the device scope, so writes in one threadgroup stayed invisible to another that spun on them, which hung the GPU. Emit atomic_thread_fence() at device scope for the global, ssbo and image modes before and after such a barrier.
@@ -10,7 +10,7 @@ Metal's threadgroup_barrier() and simdgroup_barrier() order memory only at their
  1 file changed, 28 insertions(+)
 
 diff --git a/src/kosmickrisp/compiler/nir_to_msl.c b/src/kosmickrisp/compiler/nir_to_msl.c
-index 84174eb1..157daf3c 100644
+index 07533391..c76964ad 100644
 --- a/src/kosmickrisp/compiler/nir_to_msl.c
 +++ b/src/kosmickrisp/compiler/nir_to_msl.c
 @@ -1008,6 +1008,31 @@ memory_modes_to_msl(struct nir_to_msl_ctx *ctx, nir_variable_mode modes)

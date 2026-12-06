@@ -1,7 +1,7 @@
-From 0d100b16256b9cf98686113f7c1411e4d00c3662 Mon Sep 17 00:00:00 2001
+From 91916fe15009b28d069111cf36851e1c23bd3824 Mon Sep 17 00:00:00 2001
 From: LuMiSxh <76248448+LuMiSxh@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 14:11:38 +0100
-Subject: [PATCH 01/12] kk: keep the allocation cap on macOS 27
+Subject: [PATCH 1/8] kk: keep the allocation cap on macOS 27
 
 KK_WORKAROUND_20 rejects allocations that would exceed 95% of
 recommendedMaxWorkingSetSize. The macOS 27 block disabled it. Keep it on

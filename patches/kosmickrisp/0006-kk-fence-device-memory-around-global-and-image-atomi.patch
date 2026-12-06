@@ -1,18 +1,18 @@
-From 8c5d505607f9e6b91a06a8b5c53c4c6bd7cbf12c Mon Sep 17 00:00:00 2001
+From 1e3785c32551037a04078f32396bbfc12f8ed4d4 Mon Sep 17 00:00:00 2001
 From: LuMiSxh <76248448+LuMiSxh@users.noreply.github.com>
 Date: Tue, 1 Dec 2026 08:49:59 +0100
-Subject: [PATCH 10/12] kk: fence device memory around global and image atomics
+Subject: [PATCH 6/8] kk: fence device memory around global and image atomics
 
-AMD FidelityFX SPD lets the last group read what the other groups wrote to a coherent image, ordered only by a relaxed atomic on a global counter. Metal orders nothing between the image write and that atomic, which left FSR3 frame generation with stripes. Emit a device-scope seq_cst fence over device and texture memory before and after every global and bindless image atomic, as the barrier fences already do. Shared atomics get no fence.
+AMD FidelityFX SPD lets the last group read what the other groups wrote to a coherent image, ordered only by a relaxed atomic on a global counter. Metal orders nothing between the image write and that atomic, which left FSR3 frame generation with stripes. Emit a device-scope seq_cst fence over device and texture memory before and after every global atomic, bindless image atomic, and atomic global load or store, as the barrier fences already do. Shared atomics get no fence.
 ---
- src/kosmickrisp/compiler/nir_to_msl.c | 33 +++++++++++++++++++++++++++
- 1 file changed, 33 insertions(+)
+ src/kosmickrisp/compiler/nir_to_msl.c | 36 +++++++++++++++++++++++++++
+ 1 file changed, 36 insertions(+)
 
 diff --git a/src/kosmickrisp/compiler/nir_to_msl.c b/src/kosmickrisp/compiler/nir_to_msl.c
-index 157daf3c..18391f1e 100644
+index c76964ad..b55cdd79 100644
 --- a/src/kosmickrisp/compiler/nir_to_msl.c
 +++ b/src/kosmickrisp/compiler/nir_to_msl.c
-@@ -1033,6 +1033,35 @@ device_fence_to_msl(struct nir_to_msl_ctx *ctx, nir_variable_mode modes)
+@@ -1033,6 +1033,38 @@ device_fence_to_msl(struct nir_to_msl_ctx *ctx, nir_variable_mode modes)
     P(ctx, ", memory_order_seq_cst, thread_scope::thread_scope_device);\n");
  }
  
@@ -25,6 +25,9 @@ index 157daf3c..18391f1e 100644
 +   case nir_intrinsic_bindless_image_atomic:
 +   case nir_intrinsic_bindless_image_atomic_swap:
 +      return true;
++   case nir_intrinsic_load_global:
++   case nir_intrinsic_store_global:
++      return (nir_intrinsic_access(instr) & ACCESS_ATOMIC) != 0;
 +   default:
 +      return false;
 +   }
@@ -48,7 +51,7 @@ index 157daf3c..18391f1e 100644
  static void
  msl_interpolant_method(struct nir_to_msl_ctx *ctx, nir_src *src)
  {
-@@ -1131,6 +1160,9 @@ intrinsic_to_msl(struct nir_to_msl_ctx *ctx, nir_intrinsic_instr *instr)
+@@ -1131,6 +1163,9 @@ intrinsic_to_msl(struct nir_to_msl_ctx *ctx, nir_intrinsic_instr *instr)
        return;
  
     const nir_intrinsic_info *info = &nir_intrinsic_infos[instr->intrinsic];
@@ -58,7 +61,7 @@ index 157daf3c..18391f1e 100644
     if (instrinsic_needs_dest_type(instr)) {
        P_IND(ctx, "t%d = ", instr->def.index);
     }
-@@ -1821,6 +1853,7 @@ intrinsic_to_msl(struct nir_to_msl_ctx *ctx, nir_intrinsic_instr *instr)
+@@ -1821,6 +1856,7 @@ intrinsic_to_msl(struct nir_to_msl_ctx *ctx, nir_intrinsic_instr *instr)
     default:
        P_IND(ctx, "Unknown intrinsic %s\n", info->name);
     }

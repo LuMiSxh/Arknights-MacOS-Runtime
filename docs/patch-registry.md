@@ -59,7 +59,7 @@ The display query leak patch is not carried. The pin moved to DXMT 0.80-361, whi
 
 ## KosmicKrisp
 
-These patches target Mesa `6faf5977d56fb4d7b859a6047590e30b2573f811`. They are not in `runtime.lock.json` and no lane builds them. See [provenance](../patches/kosmickrisp/provenance.md).
+These patches target Mesa `aef7195d4f0eb45087c1d3c2baa596595efe6d96`. They are not in `runtime.lock.json` and no lane builds them. See [provenance](../patches/kosmickrisp/provenance.md).
 
 - ID: `kk-keep-allocation-cap`
 - File: `patches/kosmickrisp/0001-kk-keep-the-allocation-cap-on-macOS-27.patch`
@@ -71,48 +71,28 @@ These patches target Mesa `6faf5977d56fb4d7b859a6047590e30b2573f811`. They are n
 - Manual gate: An oversized allocation returns `VK_ERROR_OUT_OF_DEVICE_MEMORY` on macOS 27
 - Removal: Drop when upstream keeps the cap on macOS 27 or fixes the kernel fault
 
-- ID: `kk-commit-dirty-residency-set`
-- File: `patches/kosmickrisp/0002-kk-commit-the-residency-set-only-when-it-changed.patch`
+- ID: `kk-device-bo-cache`
+- File: `patches/kosmickrisp/0002-kk-recycle-freed-BOs-in-a-device-cache.patch`
 - Source/author: Original runtime change
 - License: MIT (Mesa)
 - Gate: Always on
 - Inactive behavior: Not applicable
-- Automated gate: Clean `git am`; Mesa build
-- Manual gate: Game scenes load and render with no kernel GPU driver fault
-- Removal: Drop when upstream commits the set only on change
-
-- ID: `kk-event-trace`
-- File: `patches/kosmickrisp/0003-kk-add-opt-in-event-tracing-for-kernel-GPU-driver-fa.patch`
-- Source/author: Original runtime change
-- License: MIT (Mesa)
-- Gate: `LMISXH_AKMOCL_KK_TRACE` (default off: only exactly `1` enables it), parsed once at physical device creation
-- Inactive behavior: One branch per event; no output
-- Automated gate: Clean `git am`; Mesa build; `kk-trace:` string in the dylib; `vulkaninfo --summary` prints trace lines only when the gate is `1`
-- Manual gate: A game session prints `submit`, `residency-commit`, and `complete` lines
-- Removal: Drop when the kernel GPU driver fault is fixed
-
-- ID: `kk-device-bo-cache`
-- File: `patches/kosmickrisp/0004-kk-recycle-freed-BOs-in-a-device-cache.patch`
-- Source/author: Original runtime change
-- License: MIT (Mesa)
-- Gate: Always on; the `bo-reuse` and `bo-cache-evict` trace events use `LMISXH_AKMOCL_KK_TRACE`
-- Inactive behavior: Not applicable
-- Automated gate: Clean `git am`; Mesa build
-- Manual gate: A game session prints `bo-reuse` lines, shows no per-frame `bo-alloc` and `bo-free` pairs, and has no kernel GPU driver fault
-- Removal: Drop when upstream recycles freed BOs
+- Automated gate: Clean `git am`; Mesa build; a freed and reallocated 64 KB BO returns zero-filled memory
+- Manual gate: A game session reuses BOs without kernel GPU driver faults or stale descriptor data
+- Removal: Drop when upstream recycles freed BOs safely
 
 - ID: `kk-per-command-buffer-residency`
-- File: `patches/kosmickrisp/0005-kk-attach-residency-sets-per-command-buffer.patch`
+- File: `patches/kosmickrisp/0003-kk-attach-residency-sets-per-command-buffer.patch`
 - Source/author: Original runtime change
 - License: MIT (Mesa)
-- Gate: Always on; the `residency-rebuild`, `residency-reuse`, and `residency-pool-grow` trace events use `LMISXH_AKMOCL_KK_TRACE`
+- Gate: Always on
 - Inactive behavior: Not applicable
-- Automated gate: Clean `git am`; Mesa build; `vulkaninfo --summary` enumerates the device; `vkcube --c 300` prints `residency-rebuild` and `residency-reuse` lines and no `status=error`
-- Manual gate: A game session reaches its first frame with `complete status=ok` lines, no kernel GPU driver fault (`IOGPUCommandDescriptor::prepare`), and no WindowServer freeze
+- Automated gate: Clean `git am`; Mesa build; offline Vulkan barrier and pipeline tests pass
+- Manual gate: A game session renders with no kernel GPU driver fault (`IOGPUCommandDescriptor::prepare`) and no WindowServer freeze
 - Removal: Drop when the kernel GPU driver accepts changes to a queue residency set, or upstream attaches sets per command buffer
 
 - ID: `kk-device-scope-barriers`
-- File: `patches/kosmickrisp/0006-kk-give-workgroup-barriers-device-scope-when-NIR-ask.patch`
+- File: `patches/kosmickrisp/0004-kk-give-workgroup-barriers-device-scope-when-NIR-ask.patch`
 - Source/author: Original runtime change
 - License: MIT (Mesa)
 - Gate: Always on
@@ -121,58 +101,38 @@ These patches target Mesa `6faf5977d56fb4d7b859a6047590e30b2573f811`. They are n
 - Manual gate: Arknights: Endfield runs on Vulkan with no GPU hang; shader `cs:a4d6ecae71cb1b11` completes
 - Removal: Drop when upstream KosmicKrisp emits device scope fences for workgroup barriers
 
-- ID: `kk-wsi-layer-residency-refcount`
-- File: `patches/kosmickrisp/0007-wsi-metal-refcount-layer-residency-attaches-and-trac.patch`
-- Source/author: Original runtime change
-- License: MIT (Mesa)
-- Gate: Always on; attaching the layer set needs `LMISXH_AKMOCL_KK_DRAWABLE_RESIDENCY=layer`; the layer trace events use `LMISXH_AKMOCL_KK_TRACE`
-- Inactive behavior: The layer set is not attached to the queue
-- Automated gate: Clean `git am`; Mesa build
-- Manual gate: `oldSwapchain` recreation keeps `layer-residency-attach` refs above zero; the kernel prepare fault does not recur
-- Removal: Drop when upstream counts shared layer set attaches
-
-- ID: `kk-drawable-residency-frame-cap-device-loss`
-- File: `patches/kosmickrisp/0008-kk-bound-frame-latency-handle-device-loss-and-trace-.patch`
-- Source/author: Original runtime change
-- License: MIT (Mesa)
-- Gate: Always on; `LMISXH_AKMOCL_KK_DRAWABLE_RESIDENCY` (`cmdbuf` default), `LMISXH_AKMOCL_KK_MAX_FRAME_LATENCY` (1 default, 0 off), `LMISXH_AKMOCL_KK_DEBUG_LOSE_AFTER` (off, needs `LMISXH_AKMOCL_KK_TRACE`)
-- Inactive behavior: `layer` or 0 restore the earlier behavior of each switch
-- Automated gate: Clean `git am`; Mesa build
-- Manual gate: A game session shows no WindowServer freeze and no kernel prepare fault; a forced loss returns `VK_ERROR_DEVICE_LOST` without a CPU spin
-- Removal: Drop the frame-latency cap when it is not needed; keep drawable residency and device-loss handling until upstream has them
-
-- ID: `kk-gpu-hang-tools`
-- File: `patches/kosmickrisp/0009-kk-add-GPU-hang-tooling.patch`
-- Source/author: Original runtime change
-- License: MIT (Mesa)
-- Gate: `LMISXH_AKMOCL_KK_TRACE` for the ledger; `LMISXH_AKMOCL_KK_BREADCRUMBS` (`1` or `draw`; `draw` also reads back indirect dispatch sizes), `LMISXH_AKMOCL_KK_SHADER_DUMP`, `LMISXH_AKMOCL_KK_SKIP_SHADERS`, `LMISXH_AKMOCL_KK_SKIP_PIPELINES`, `LMISXH_AKMOCL_KK_PROBE_SHADER` (all default off)
-- Inactive behavior: No ledger, labels, breadcrumbs, readbacks, dumps, skips, or probe
-- Automated gate: Clean `git am`; Mesa build
-- Manual gate: A hang prints `hang-ledger` and `breadcrumb` lines that name the hanging encoder
-- Removal: Drop when the GPU hang is fixed
-
-- ID: `kk-atomic-device-fences`
-- File: `patches/kosmickrisp/0010-kk-fence-device-memory-around-global-and-image-atomi.patch`
+- ID: `kk-drawable-residency-device-loss`
+- File: `patches/kosmickrisp/0005-kk-attach-drawable-residency-per-command-buffer-and-.patch`
 - Source/author: Original runtime change
 - License: MIT (Mesa)
 - Gate: Always on
 - Inactive behavior: Not applicable
 - Automated gate: Clean `git am`; Mesa build
-- Manual gate: FSR3 frame generation shows fewer stripes with the fences. Stripes still appear sometimes.
+- Manual gate: A game session shows no WindowServer freeze and no kernel prepare fault; device loss returns `VK_ERROR_DEVICE_LOST` without a CPU spin
+- Removal: Drop when upstream attaches drawable residency per command buffer and fails fast on device loss
+
+- ID: `kk-atomic-device-fences`
+- File: `patches/kosmickrisp/0006-kk-fence-device-memory-around-global-and-image-atomi.patch`
+- Source/author: Original runtime change
+- License: MIT (Mesa)
+- Gate: Always on
+- Inactive behavior: Not applicable
+- Automated gate: Clean `git am`; Mesa build; `kosmicomp` emits device-scope `mem_device | mem_texture` fences around `atomic_load_explicit` and `atomic_store_explicit`
+- Manual gate: FSR3 frame generation renders without SPD synchronization stripes
 - Removal: Drop when upstream KosmicKrisp fences global and image atomics
 
 - ID: `kk-shader-disk-cache`
-- File: `patches/kosmickrisp/0011-kk-keep-compiled-shaders-in-the-Mesa-disk-cache-acro.patch`
+- File: `patches/kosmickrisp/0007-kk-keep-compiled-shaders-in-the-Mesa-disk-cache-acro.patch`
 - Source/author: Original runtime change
 - License: MIT (Mesa)
 - Gate: Always on; `MESA_SHADER_CACHE_DISABLE=1` turns the cache off, `MESA_SHADER_CACHE_DIR` moves it
 - Inactive behavior: Every launch compiles shaders again
 - Automated gate: Clean `git am`; Mesa build
-- Manual gate: The second launch of Arknights: Endfield compiles almost no shaders; the first launch takes about 2 minutes
+- Manual gate: Warm launches of Arknights: Endfield reuse cached MSL from the Mesa disk cache
 - Removal: Drop when upstream KosmicKrisp keeps a disk cache for the device
 
 - ID: `kk-metal-shader-cache-isolation`
-- File: `patches/kosmickrisp/0012-kk-isolate-the-Metal-shader-cache-and-mark-its-FDs-c.patch`
+- File: `patches/kosmickrisp/0008-kk-isolate-the-Metal-shader-cache-and-mark-its-FDs-c.patch`
 - Source/author: Original runtime change
 - License: MIT (Mesa)
 - Gate: `LMISXH_AKMOCL_KK_METAL_CACHE` (default on: unset or exactly `1`); `LMISXH_AKMOCL_KK_METAL_CACHE_DIR` overrides the directory; `LMISXH_AKMOCL_KK_TRACE=1` logs `metal-cache` and `metal-cache-cloexec`
