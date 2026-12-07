@@ -272,6 +272,30 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
         self.assertIn(probe, _job(self.workflow, "recheck"))
         self.assertIn("recheck", _job(self.workflow, "publish"))
 
+    def test_publish_chain_survives_a_skipped_reuse_lane(self) -> None:
+        # A full rebuild skips both reuse lane jobs, and a skipped job skips every job
+        # downstream of it. Each release job must opt back in and still re-check that its
+        # predecessors succeeded, or a release builds and then silently never publishes.
+        requirements = {
+            "deltas": ("prepare", "combine"),
+            "recheck": ("prepare", "deltas"),
+            "publish": ("prepare", "deltas", "recheck"),
+        }
+
+        for name, predecessors in requirements.items():
+            condition = re.search(
+                r"\n        if: (.*?)\n        runs-on:",
+                _job(self.workflow, name),
+                re.DOTALL,
+            )
+            assert condition is not None, name
+            expression = condition.group(1)
+
+            self.assertIn("!cancelled()", expression)
+            self.assertIn("inputs.channel == 'release'", expression)
+            for predecessor in predecessors:
+                self.assertIn(f"needs.{predecessor}.result == 'success'", expression)
+
     def test_release_channel_uses_the_release_gated_build(self) -> None:
         self.assertIn('just build rosetta-x86_64 "$VERSION" release', self.workflow)
         self.assertIn('just build native-arm64 "$VERSION" release', self.workflow)
