@@ -728,9 +728,18 @@ jobs:
                   if-no-files-found: error
                   retention-days: 3
 
+    # A full rebuild skips both reuse lane jobs, and GitHub skips every job downstream of a
+    # skipped job unless its condition uses a status function. Each release job below opts
+    # back in with `!cancelled()` and re-checks that its predecessors actually succeeded.
     deltas:
         needs: [prepare, combine]
-        if: ${{ inputs.channel == 'release' }}
+        if: >-
+            ${{
+              !cancelled()
+              && inputs.channel == 'release'
+              && needs.prepare.result == 'success'
+              && needs.combine.result == 'success'
+            }}
         runs-on: ubuntu-24.04
         timeout-minutes: 90
         permissions:
@@ -781,7 +790,13 @@ jobs:
     # checks out code. The tag creation and `--verify-tag` still fail on an existing tag.
     recheck:
         needs: [prepare, combine, deltas]
-        if: ${{ inputs.channel == 'release' }}
+        if: >-
+            ${{
+              !cancelled()
+              && inputs.channel == 'release'
+              && needs.prepare.result == 'success'
+              && needs.deltas.result == 'success'
+            }}
         runs-on: ubuntu-24.04
         timeout-minutes: 10
         permissions:
@@ -806,7 +821,14 @@ jobs:
 
     publish:
         needs: [prepare, combine, deltas, recheck]
-        if: ${{ inputs.channel == 'release' }}
+        if: >-
+            ${{
+              !cancelled()
+              && inputs.channel == 'release'
+              && needs.prepare.result == 'success'
+              && needs.deltas.result == 'success'
+              && needs.recheck.result == 'success'
+            }}
         runs-on: ubuntu-24.04
         timeout-minutes: 15
         permissions:
