@@ -29,7 +29,9 @@
             "version": "11.17",
             "spdx": "LGPL-2.1-or-later",
             "source": "https://github.com/dappermint/winecx/tree/a54b8240683e92bf4c15cb1ba6bf92a9539bd768",
-            "files": ["Wine-LGPL-2.1.txt"],
+            "files": [
+                "Wine-LGPL-2.1.txt"
+            ],
             "status": "verified",
             "basis": "upstream-declared",
             "notice": "notices/wine.txt",
@@ -67,7 +69,10 @@
             "version": "0.80-438-g0060b56",
             "spdx": "LGPL-2.1-or-later",
             "source": "https://github.com/3Shain/dxmt/tree/0060b56d03e841f345dd6c261342b43a8cf8ad4a",
-            "files": ["DXMT-LGPL-2.1.txt", "runtime/MIT-DXMT.txt"],
+            "files": [
+                "DXMT-LGPL-2.1.txt",
+                "runtime/MIT-DXMT.txt"
+            ],
             "status": "verified",
             "basis": "upstream-declared",
             "notice": "notices/dxmt.txt",
@@ -78,7 +83,9 @@
             "version": "0.80-438-g0060b56",
             "spdx": "MIT",
             "source": "https://github.com/3Shain/dxmt/tree/0060b56d03e841f345dd6c261342b43a8cf8ad4a/libs/DXBCParser",
-            "files": ["runtime/MIT.txt"],
+            "files": [
+                "runtime/MIT.txt"
+            ],
             "status": "verified",
             "basis": "upstream-declared",
             "notice": "notices/dxmt-vendored.txt"
@@ -88,7 +95,9 @@
             "version": "0.80-438-g0060b56",
             "spdx": "Zlib",
             "source": "https://github.com/3Shain/dxmt/tree/0060b56d03e841f345dd6c261342b43a8cf8ad4a/src/util",
-            "files": ["runtime/Zlib.txt"],
+            "files": [
+                "runtime/Zlib.txt"
+            ],
             "status": "verified",
             "basis": "upstream-declared",
             "notice": "notices/dxmt-vendored.txt"
@@ -98,7 +107,9 @@
             "version": "0.80-438-g0060b56",
             "spdx": "CC0-1.0",
             "source": "https://github.com/3Shain/dxmt/blob/0060b56d03e841f345dd6c261342b43a8cf8ad4a/include/tl/generator.hpp",
-            "files": ["runtime/CC0-1.0.txt"],
+            "files": [
+                "runtime/CC0-1.0.txt"
+            ],
             "status": "verified",
             "basis": "upstream-declared",
             "notice": "notices/dxmt-vendored.txt"
@@ -108,7 +119,9 @@
             "version": "0.80-438-g0060b56",
             "spdx": "LGPL-2.1-or-later",
             "source": "https://github.com/misyltoad/mingw-directx-headers/tree/9df86f2341616ef1888ae59919feaa6d4fad693d",
-            "files": ["runtime/LGPL-2.1.txt"],
+            "files": [
+                "runtime/LGPL-2.1.txt"
+            ],
             "status": "verified",
             "basis": "upstream-declared",
             "notice": "notices/dxmt-headers.txt",
@@ -155,176 +168,257 @@
             "version": "1.4.2",
             "spdx": "Apache-2.0",
             "source": "https://github.com/KhronosGroup/MoltenVK/tree/db66022459ffb663aa2b50f6b018bc2e124f5edf",
-            "files": ["runtime/Apache-2.0.txt"],
+            "files": [
+                "runtime/Apache-2.0.txt"
+            ],
             "status": "verified",
             "basis": "upstream-declared",
             "notice": "notices/moltenvk.txt",
             "lock": "lanes.rosetta-x86_64.base.provenance.moltenvk",
-            "targets": ["rosetta-x86_64"]
+            "targets": [
+                "rosetta-x86_64"
+            ]
         },
         {
             "name": "MoltenVK embedded libraries",
             "version": "1.4.2",
             "spdx": "Apache-2.0 AND BSD-3-Clause AND MIT",
             "source": "https://github.com/KhronosGroup/MoltenVK/tree/db66022459ffb663aa2b50f6b018bc2e124f5edf",
-            "files": ["runtime/Apache-2.0.txt", "runtime/BSD-3-Clause.txt", "runtime/MIT.txt"],
+            "files": [
+                "runtime/Apache-2.0.txt",
+                "runtime/BSD-3-Clause.txt",
+                "runtime/MIT.txt"
+            ],
             "status": "verified",
             "basis": "upstream-declared",
             "notice": "notices/moltenvk.txt",
             "note": "Upstream pins in ExternalRevisions at the MoltenVK commit: SPIRV-Cross and SPIRV-Tools Apache-2.0, cereal BSD-3-Clause, SPIRV-Headers MIT. The MoltenVK source was not read locally, and the dylib is not built here. The commit is the claim of the base archive provider. Which libraries the dylib contains is not verified.",
-            "targets": ["rosetta-x86_64"]
+            "targets": [
+                "rosetta-x86_64"
+            ]
         },
         {
             "name": "FreeType",
             "version": "unresolved (nixpkgs ac62194c3917d5f474c1a844b6fd6da2db95077d)",
             "spdx": "FTL OR GPL-2.0-only",
             "source": "https://freetype.org/",
-            "files": ["runtime/FTL.txt", "runtime/GPL-2.0.txt"],
+            "files": [
+                "runtime/FTL.txt",
+                "runtime/GPL-2.0.txt"
+            ],
             "status": "verified",
             "basis": "upstream-declared",
             "notice": "notices/freetype.txt",
-            "nixPackages": ["freetype"]
+            "nixPackages": [
+                "freetype"
+            ]
         },
         {
             "name": "GnuTLS",
             "version": "unresolved (nixpkgs ac62194c3917d5f474c1a844b6fd6da2db95077d)",
             "spdx": "LGPL-2.1-or-later",
             "source": "https://www.gnutls.org/",
-            "files": ["runtime/LGPL-2.1.txt"],
+            "files": [
+                "runtime/LGPL-2.1.txt"
+            ],
             "status": "verified",
             "basis": "upstream-declared",
-            "nixPackages": ["gnutls"]
+            "nixPackages": [
+                "gnutls"
+            ]
         },
         {
             "name": "GNU libiconv",
             "version": "unresolved (nixpkgs ac62194c3917d5f474c1a844b6fd6da2db95077d)",
             "spdx": "LGPL-2.1-or-later",
             "source": "https://www.gnu.org/software/libiconv/",
-            "files": ["runtime/LGPL-2.1.txt"],
+            "files": [
+                "runtime/LGPL-2.1.txt"
+            ],
             "status": "verified",
             "basis": "upstream-declared",
-            "nixPackages": ["libiconv"]
+            "nixPackages": [
+                "libiconv"
+            ]
         },
         {
             "name": "GNU gettext (libintl)",
             "version": "unresolved (nixpkgs ac62194c3917d5f474c1a844b6fd6da2db95077d)",
             "spdx": "LGPL-2.1-or-later",
             "source": "https://www.gnu.org/software/gettext/",
-            "files": ["runtime/LGPL-2.1.txt"],
+            "files": [
+                "runtime/LGPL-2.1.txt"
+            ],
             "status": "verified",
             "basis": "upstream-declared",
-            "nixPackages": ["gettext"]
+            "nixPackages": [
+                "gettext"
+            ]
         },
         {
             "name": "libpng",
             "version": "unresolved (nixpkgs ac62194c3917d5f474c1a844b6fd6da2db95077d)",
             "spdx": "libpng-2.0",
             "source": "http://www.libpng.org/pub/png/libpng.html",
-            "files": ["runtime/libpng-2.0.txt"],
+            "files": [
+                "runtime/libpng-2.0.txt"
+            ],
             "status": "verified",
             "basis": "upstream-declared",
-            "nixPackages": ["libpng", "libpng-apng"]
+            "nixPackages": [
+                "libpng",
+                "libpng-apng"
+            ]
         },
         {
             "name": "zlib",
             "version": "unresolved (nixpkgs ac62194c3917d5f474c1a844b6fd6da2db95077d)",
             "spdx": "Zlib",
             "source": "https://zlib.net/",
-            "files": ["runtime/Zlib.txt"],
+            "files": [
+                "runtime/Zlib.txt"
+            ],
             "status": "verified",
             "basis": "upstream-declared",
-            "nixPackages": ["zlib"]
+            "nixPackages": [
+                "zlib"
+            ]
         },
         {
             "name": "Brotli",
             "version": "unresolved (nixpkgs ac62194c3917d5f474c1a844b6fd6da2db95077d)",
             "spdx": "MIT",
             "source": "https://github.com/google/brotli",
-            "files": ["runtime/MIT.txt"],
+            "files": [
+                "runtime/MIT.txt"
+            ],
             "status": "verified",
             "basis": "upstream-declared",
             "notice": "notices/brotli.txt",
-            "nixPackages": ["brotli"]
+            "nixPackages": [
+                "brotli"
+            ]
         },
         {
             "name": "bzip2",
             "version": "unresolved (nixpkgs ac62194c3917d5f474c1a844b6fd6da2db95077d)",
             "spdx": "bzip2-1.0.6",
             "source": "https://sourceware.org/bzip2/",
-            "files": ["runtime/bzip2-1.0.6.txt"],
+            "files": [
+                "runtime/bzip2-1.0.6.txt"
+            ],
             "status": "verified",
             "basis": "upstream-declared",
-            "nixPackages": ["bzip2"]
+            "nixPackages": [
+                "bzip2"
+            ]
         },
         {
             "name": "Nettle",
             "version": "unresolved (nixpkgs ac62194c3917d5f474c1a844b6fd6da2db95077d)",
             "spdx": "GPL-2.0-or-later OR LGPL-3.0-or-later",
             "source": "https://www.lysator.liu.se/~nisse/nettle/",
-            "files": ["runtime/GPL-2.0.txt", "runtime/LGPL-3.0.txt", "runtime/GPL-3.0.txt"],
+            "files": [
+                "runtime/GPL-2.0.txt",
+                "runtime/LGPL-3.0.txt",
+                "runtime/GPL-3.0.txt"
+            ],
             "status": "verified",
             "basis": "upstream-declared",
-            "nixPackages": ["nettle"]
+            "nixPackages": [
+                "nettle"
+            ]
         },
         {
             "name": "libtasn1",
             "version": "unresolved (nixpkgs ac62194c3917d5f474c1a844b6fd6da2db95077d)",
             "spdx": "LGPL-2.1-or-later",
             "source": "https://www.gnu.org/software/libtasn1/",
-            "files": ["runtime/LGPL-2.1.txt"],
+            "files": [
+                "runtime/LGPL-2.1.txt"
+            ],
             "status": "verified",
             "basis": "upstream-declared",
-            "nixPackages": ["libtasn1"]
+            "nixPackages": [
+                "libtasn1"
+            ]
         },
         {
             "name": "libidn2",
             "version": "unresolved (nixpkgs ac62194c3917d5f474c1a844b6fd6da2db95077d)",
             "spdx": "GPL-2.0-or-later OR LGPL-3.0-or-later",
             "source": "https://www.gnu.org/software/libidn/",
-            "files": ["runtime/GPL-2.0.txt", "runtime/LGPL-3.0.txt", "runtime/GPL-3.0.txt"],
+            "files": [
+                "runtime/GPL-2.0.txt",
+                "runtime/LGPL-3.0.txt",
+                "runtime/GPL-3.0.txt"
+            ],
             "status": "verified",
             "basis": "upstream-declared",
-            "nixPackages": ["libidn2"]
+            "nixPackages": [
+                "libidn2"
+            ]
         },
         {
             "name": "p11-kit",
             "version": "unresolved (nixpkgs ac62194c3917d5f474c1a844b6fd6da2db95077d)",
             "spdx": "BSD-3-Clause",
             "source": "https://github.com/p11-glue/p11-kit",
-            "files": ["runtime/BSD-3-Clause.txt"],
+            "files": [
+                "runtime/BSD-3-Clause.txt"
+            ],
             "status": "verified",
             "basis": "upstream-declared",
-            "nixPackages": ["p11-kit"]
+            "nixPackages": [
+                "p11-kit"
+            ]
         },
         {
             "name": "libunistring",
             "version": "unresolved (nixpkgs ac62194c3917d5f474c1a844b6fd6da2db95077d)",
             "spdx": "GPL-2.0-or-later OR LGPL-3.0-or-later",
             "source": "https://www.gnu.org/software/libunistring/",
-            "files": ["runtime/GPL-2.0.txt", "runtime/LGPL-3.0.txt", "runtime/GPL-3.0.txt"],
+            "files": [
+                "runtime/GPL-2.0.txt",
+                "runtime/LGPL-3.0.txt",
+                "runtime/GPL-3.0.txt"
+            ],
             "status": "verified",
             "basis": "upstream-declared",
-            "nixPackages": ["libunistring"]
+            "nixPackages": [
+                "libunistring"
+            ]
         },
         {
             "name": "GMP",
             "version": "unresolved (nixpkgs ac62194c3917d5f474c1a844b6fd6da2db95077d)",
             "spdx": "GPL-2.0-or-later OR LGPL-3.0-or-later",
             "source": "https://gmplib.org/",
-            "files": ["runtime/GPL-2.0.txt", "runtime/LGPL-3.0.txt", "runtime/GPL-3.0.txt"],
+            "files": [
+                "runtime/GPL-2.0.txt",
+                "runtime/LGPL-3.0.txt",
+                "runtime/GPL-3.0.txt"
+            ],
             "status": "verified",
             "basis": "upstream-declared",
-            "nixPackages": ["gmp", "gmp-with-cxx"]
+            "nixPackages": [
+                "gmp",
+                "gmp-with-cxx"
+            ]
         },
         {
             "name": "libffi",
             "version": "unresolved (nixpkgs ac62194c3917d5f474c1a844b6fd6da2db95077d)",
             "spdx": "MIT",
             "source": "https://github.com/libffi/libffi",
-            "files": ["runtime/MIT.txt"],
+            "files": [
+                "runtime/MIT.txt"
+            ],
             "status": "verified",
             "basis": "upstream-declared",
-            "nixPackages": ["libffi"],
+            "nixPackages": [
+                "libffi"
+            ],
             "transitive": true
         },
         {
@@ -332,10 +426,15 @@
             "version": "unresolved (nixpkgs ac62194c3917d5f474c1a844b6fd6da2db95077d)",
             "spdx": "BSD-3-Clause OR GPL-2.0-only",
             "source": "https://github.com/facebook/zstd",
-            "files": ["runtime/BSD-3-Clause.txt", "runtime/GPL-2.0.txt"],
+            "files": [
+                "runtime/BSD-3-Clause.txt",
+                "runtime/GPL-2.0.txt"
+            ],
             "status": "verified",
             "basis": "upstream-declared",
-            "nixPackages": ["zstd"],
+            "nixPackages": [
+                "zstd"
+            ],
             "transitive": true
         },
         {
@@ -343,12 +442,32 @@
             "version": "2610",
             "spdx": "MIT",
             "source": "https://github.com/FEX-Emu/FEX/tree/14c92681f4d62cf84d901460e0358de09c8847a7",
-            "files": ["runtime/MIT.txt"],
+            "files": [
+                "runtime/MIT.txt"
+            ],
             "status": "verified",
             "basis": "upstream-declared",
             "notice": "notices/fex.txt",
             "lock": "lanes.native-arm64.sources.fex",
-            "targets": ["native-arm64"]
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "Mesa",
+            "version": "27.0.0-devel-aef7195d",
+            "spdx": "MIT",
+            "source": "https://gitlab.freedesktop.org/mesa/mesa/-/tree/aef7195d4f0eb45087c1d3c2baa596595efe6d96",
+            "files": [
+                "runtime/MIT.txt"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "notice": "notices/mesa.txt",
+            "lock": "lanes.native-arm64.sources.mesa",
+            "targets": [
+                "native-arm64"
+            ]
         }
     ],
     "excluded": [

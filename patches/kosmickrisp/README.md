@@ -1,8 +1,7 @@
 # KosmicKrisp patches
 
 These patches apply to the Mesa KosmicKrisp Vulkan driver (`src/kosmickrisp`). It translates
-Vulkan to Metal. The lab uses it for Arknights: Endfield, which renders through Vulkan. The
-patches are not part of the runtime build yet.
+Vulkan to Metal for the `native-arm64` runtime lane.
 
 Mesa pin: `aef7195d4f0eb45087c1d3c2baa596595efe6d96` (`main`). See
 [provenance.md](provenance.md).
@@ -284,16 +283,22 @@ when creating a `MTLLibrary`, and `kk_deserialize_shader()` validates `stage` an
 
 ## Apply and build
 
-The driver is built locally on one Mac. It links Homebrew `libSPIRV-Tools`, so the build is
-not portable.
+`scripts/lanes/arm64_mesa.py` builds a portable `libvulkan_kosmickrisp.dylib` in two stages:
 
-1. Check out Mesa at the pinned commit.
-2. Run `git am <runtime>/patches/kosmickrisp/*.patch` from the Mesa root.
-3. Configure and build with Meson. Enable only the `kosmickrisp` Vulkan driver.
-4. Run `ninja -C <build> install`.
-5. Point the Vulkan loader at the installed ICD with `VK_DRIVER_FILES`.
+1. Host stage: build and install `mesa_clc` and `vtn_bindgen2` against Homebrew LLVM,
+   SPIRV-LLVM-Translator, and SPIRV-Tools. The `build-arm64` workflow caches this stage by
+   Mesa commit and LLVM version.
+2. Target stage: build `libvulkan_kosmickrisp.dylib` with `-Dmesa-clc=system`,
+   `-Dllvm=disabled`, `-Dspirv-tools=disabled`, `-Dzstd=disabled`, and `-Dxmlconfig=disabled`
+   at `MACOSX_DEPLOYMENT_TARGET=26.5`.
+
+The shipped `libvulkan_kosmickrisp.dylib` links only Apple system libraries and frameworks.
+`scripts/lanes/arm64_mesa.py` rewrites `kosmickrisp_mesa_icd.aarch64.json` to use the
+relocatable path `../../../lib/libvulkan_kosmickrisp.dylib` and ad-hoc signs the library.
 
 ## Integration status
 
-The lock schema has no Mesa source component, and `runtime.lock.json` does not track the Mesa
-source. The runtime lanes do not fetch, patch, or build Mesa. See [provenance.md](provenance.md).
+`runtime.lock.json` pins `lanes.native-arm64.sources.mesa` and all eleven patches in
+`patches/kosmickrisp/`. Run `just prepare native-arm64 --component mesa` to verify that the
+series applies cleanly. The `native-arm64` lane builds and bundles the patched driver in
+`Runtime/lib/libvulkan_kosmickrisp.dylib`. See [provenance.md](provenance.md).

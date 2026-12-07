@@ -100,6 +100,11 @@
           "repository": "https://github.com/3Shain/dxmt.git",
           "commit": "0060b56d03e841f345dd6c261342b43a8cf8ad4a",
           "version": "0.80-438-g0060b56"
+        },
+        "mesa": {
+          "repository": "https://gitlab.freedesktop.org/mesa/mesa.git",
+          "commit": "aef7195d4f0eb45087c1d3c2baa596595efe6d96",
+          "version": "27.0.0-devel-aef7195d"
         }
       },
       "artifact": {
@@ -110,7 +115,8 @@
       "interface": {
         "executables": [
           "bin/wine64",
-          "bin/wineserver"
+          "bin/wineserver",
+          "bin/Endfield"
         ],
         "requiredFiles": [
           "lib/wine/aarch64-unix/libarm64ecfex.so",
@@ -120,7 +126,9 @@
           "lib/wine/aarch64-unix/winemetal.so",
           "lib/wine/aarch64-windows/libarm64ecfex.dll",
           "lib/wine/aarch64-windows/libwow64fex.dll",
-          "lib/wine/aarch64-windows/winemetal.dll"
+          "lib/wine/aarch64-windows/winemetal.dll",
+          "lib/libvulkan_kosmickrisp.dylib",
+          "lib/wine/aarch64-windows/stepministrator.exe"
         ],
         "macDriver": "lib/wine/aarch64-unix/winemac.so",
         "launcher": {
@@ -457,6 +465,149 @@
         "native-arm64": {
           "path": "wine-build-new/fex/0001-arm64ec-restore-carried-eflags.patch",
           "sha256": "6f4ebc271f043deac6a6938a1980fbe77bb34f09160a1079dabd40982b03d89b"
+        }
+      }
+    },
+    {
+      "number": 1,
+      "id": "kk-keep-allocation-cap",
+      "component": "mesa",
+      "gate": null,
+      "default": true,
+      "files": {
+        "native-arm64": {
+          "path": "patches/kosmickrisp/0001-kk-keep-the-allocation-cap-on-macOS-27.patch",
+          "sha256": "79997e3a5e605e20cd7c5654e1a9476bb487f944a0641d16b112bec2c8238328"
+        }
+      }
+    },
+    {
+      "number": 2,
+      "id": "kk-device-bo-cache",
+      "component": "mesa",
+      "gate": null,
+      "default": true,
+      "files": {
+        "native-arm64": {
+          "path": "patches/kosmickrisp/0002-kk-recycle-freed-BOs-in-a-device-cache.patch",
+          "sha256": "d77551b25c0a27c7b9eb76d10be84a3351e5ec0106c6025f5f3e85ab05003a25"
+        }
+      }
+    },
+    {
+      "number": 3,
+      "id": "kk-per-command-buffer-residency",
+      "component": "mesa",
+      "gate": null,
+      "default": true,
+      "files": {
+        "native-arm64": {
+          "path": "patches/kosmickrisp/0003-kk-attach-residency-sets-per-command-buffer.patch",
+          "sha256": "e822444b2aa47ed9ce5622c8029eeb1952164028d326c190ffd49443f5a21e4c"
+        }
+      }
+    },
+    {
+      "number": 4,
+      "id": "kk-device-scope-barriers",
+      "component": "mesa",
+      "gate": null,
+      "default": true,
+      "files": {
+        "native-arm64": {
+          "path": "patches/kosmickrisp/0004-kk-give-workgroup-barriers-device-scope-when-NIR-ask.patch",
+          "sha256": "18969edd1371d7704074e7e73fad0db31cdb17b5220d551e8fe1000650e53557"
+        }
+      }
+    },
+    {
+      "number": 5,
+      "id": "kk-drawable-residency-device-loss",
+      "component": "mesa",
+      "gate": "LMISXH_AKMOCL_KK_MAX_FRAME_LATENCY",
+      "default": true,
+      "files": {
+        "native-arm64": {
+          "path": "patches/kosmickrisp/0005-kk-attach-drawable-residency-bound-frame-latency-and.patch",
+          "sha256": "b52d7af4b50da9c81d4e057b1ba52b6305aa8bbd27b9088a4fffbfa4a777d581"
+        }
+      }
+    },
+    {
+      "number": 6,
+      "id": "kk-atomic-device-fences",
+      "component": "mesa",
+      "gate": null,
+      "default": true,
+      "files": {
+        "native-arm64": {
+          "path": "patches/kosmickrisp/0006-kk-fence-device-memory-around-global-and-image-atomi.patch",
+          "sha256": "6d205165afc03141b443da15cc06d5c197e319d5c70b102d08a405f876c32813"
+        }
+      }
+    },
+    {
+      "number": 7,
+      "id": "kk-shader-disk-cache",
+      "component": "mesa",
+      "gate": null,
+      "default": true,
+      "files": {
+        "native-arm64": {
+          "path": "patches/kosmickrisp/0007-kk-keep-compiled-shaders-in-the-Mesa-disk-cache-acro.patch",
+          "sha256": "bc4f24e0ccced88365b17e5946ae7c5c2f82b391447b3898cb25e4b9a3046154"
+        }
+      }
+    },
+    {
+      "number": 8,
+      "id": "kk-metal-shader-cache-isolation",
+      "component": "mesa",
+      "gate": "LMISXH_AKMOCL_KK_METAL_CACHE",
+      "default": true,
+      "files": {
+        "native-arm64": {
+          "path": "patches/kosmickrisp/0008-kk-isolate-the-Metal-shader-cache-and-mark-its-FDs-c.patch",
+          "sha256": "93c371ae4194a2323a2ef4dc803cbc9ca620986c2beb83873037922f27ac9d9f"
+        }
+      }
+    },
+    {
+      "number": 9,
+      "id": "kk-relaxed-math-mode",
+      "component": "mesa",
+      "gate": null,
+      "default": true,
+      "files": {
+        "native-arm64": {
+          "path": "patches/kosmickrisp/0009-kk-compile-shaders-with-relaxed-math-mode.patch",
+          "sha256": "22335f8d9694cca20830c4d590516993fa6a91d5b0022d91e1e72a130c95b9d4"
+        }
+      }
+    },
+    {
+      "number": 10,
+      "id": "kk-aligned-global-vectors",
+      "component": "mesa",
+      "gate": null,
+      "default": true,
+      "files": {
+        "native-arm64": {
+          "path": "patches/kosmickrisp/0010-kk-emit-aligned-non-packed-vectors-for-global-loads-.patch",
+          "sha256": "ec0ad584cad7476a3e76ea7557cfd885dc2bb6d7e9e0ec6ed667a4d3c2b51332"
+        }
+      }
+    },
+    {
+      "number": 11,
+      "id": "kk-compact-pipeline-cache",
+      "component": "mesa",
+      "gate": null,
+      "default": true,
+      "files": {
+        "native-arm64": {
+          "path": "patches/kosmickrisp/0011-kk-deduplicate-and-compress-serialized-MSL-in-pipeli.patch",
+          "sha256": "6f0c52bd021e7c2f4c1b66bc4c7c5ac55ccc35b4357108b9466a44a6dc60eba9"
         }
       }
     }

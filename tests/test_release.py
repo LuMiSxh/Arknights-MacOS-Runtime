@@ -251,7 +251,7 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
     def test_release_requires_both_lanes_and_the_default_branch(self) -> None:
         plan = _job(self.workflow, "prepare")
 
-        self.assertIn('"$TARGET" != both', plan)
+        self.assertIn("release reuse plan", plan)
         self.assertIn('"$REF_NAME" != "$DEFAULT_BRANCH"', plan)
         self.assertIn("--require rosetta-x86_64,native-arm64", self.workflow)
 
@@ -291,7 +291,7 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
     def test_lane_jobs_are_read_only_and_arm64_alone_uses_its_environment(
         self,
     ) -> None:
-        for name in ("build-x86_64", "build-arm64"):
+        for name in ("build-x86_64", "build-arm64", "reuse-x86_64", "reuse-arm64"):
             job = _job(self.workflow, name)
             self.assertIn("contents: read", job)
             self.assertIn("persist-credentials: false", job)
@@ -366,6 +366,12 @@ def _write_external_archives(root: Path) -> None:
     with tarfile.open(source_archive, "w:xz") as tar:
         add_dir(tar, "wine-build-new")
         add_file(tar, "wine-build-new/source.c", b"source\n")
+        add_dir(tar, "patches")
+        add_dir(tar, "patches/kosmickrisp")
+        add_file(tar, "patches/kosmickrisp/0001.patch", b"patch\n")
+        add_dir(tar, "helpers")
+        add_dir(tar, "helpers/stepministrator")
+        add_file(tar, "helpers/stepministrator/stepministrator.c", b"int main(){}\n")
         add_file(tar, "runtime.lock.json", (root / "runtime.lock.json").read_bytes())
         add_dir(tar, "docs")
         add_dir(tar, "docs/arm")

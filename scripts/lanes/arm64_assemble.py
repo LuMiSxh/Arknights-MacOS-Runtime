@@ -3,11 +3,14 @@
 """Repack the external native-arm64 tree into the client runtime contract.
 
 The external builder ships a signed `wine/` tree. DXMT is built locally for
-ARM64EC by `scripts/lanes/arm64_dxmt.py`. This wrapper moves both into the `Libraries/` layout,
-adds the launcher aliases, replaces any upstream DXMT/WineMetal modules with the
-macOS-floor build, and clears the Wine DOS-stub marker from the native DXMT D3D
-payloads. It renames the signed `wine.app` loader bundle to `Arknights.app` and never
-rewrites bytes inside it.
+ARM64EC by `scripts/lanes/arm64_dxmt.py`, KosmicKrisp (Mesa) by
+`scripts/lanes/arm64_mesa.py`, and `stepministrator.exe` by
+`scripts/lanes/arm64_stepministrator.py`. This wrapper moves them into the
+`Libraries/` layout, adds the launcher aliases, replaces any upstream DXMT,
+WineMetal, and KosmicKrisp modules with the macOS-floor builds, and clears
+the Wine DOS-stub marker from the native DXMT D3D payloads. It renames the
+signed `wine.app` loader bundle to `Arknights.app`, duplicates it verbatim as
+`Arknights Endfield.app`, and never rewrites bytes inside either bundle.
 """
 
 import os
@@ -16,15 +19,20 @@ import shutil
 from pathlib import Path, PurePosixPath
 
 from scripts.build_common import ROOT, WINE_BUILD_NEW_REPOSITORY, clear_dos_stub
+from scripts.lanes.arm64_mesa import KOSMICKRISP_DYLIB, KOSMICKRISP_ICD
+from scripts.lanes.arm64_stepministrator import STEPMINISTRATOR_BINARY
 from scripts.lock.model import Interface
 from scripts.release.licenses import EXTERNAL_NOTICE_FILES
 
 _WINDOWS_DRIVE = re.compile(r"^[A-Za-z]:")
 
 # The signed loader keeps riverfog's bundle name. macOS labels the game process in the
-# Dock with the bundle folder name, so the rename makes the Dock show the game name.
+# Dock with the bundle folder name, so renaming it to `Arknights.app` and duplicating
+# it verbatim as `Arknights Endfield.app` preserves the Developer ID signature while
+# giving each game its own Dock label.
 UPSTREAM_LOADER_BUNDLE = "wine.app"
 LOADER_BUNDLE = "Arknights.app"
+ENDFIELD_LOADER_BUNDLE = "Arknights Endfield.app"
 
 # The top-level notices the runtime archive carries in addition to the upstream
 # `Licenses/external/` directory copied from `wine/share/licenses`.
@@ -93,10 +101,16 @@ def _add_launcher_links(wine: Path) -> None:
     if launcher.exists() or launcher.is_symlink():
         raise AssemblyError("Wine/bin/Arknights already exists")
     launcher.symlink_to("wine64")
+    endfield = bin_directory / "Endfield"
+    if endfield.exists() or endfield.is_symlink():
+        raise AssemblyError("Wine/bin/Endfield already exists")
+    endfield.symlink_to(
+        f"../lib/wine/aarch64-unix/{ENDFIELD_LOADER_BUNDLE}/Contents/MacOS/wine"
+    )
 
 
 def _rename_loader_bundle(wine: Path) -> None:
-    """Rename the signed loader bundle and repoint each symlink that named it."""
+    """Rename the signed loader bundle, duplicate it for Endfield, and repoint links."""
 
     unix = wine / "lib" / "wine" / "aarch64-unix"
     upstream = _require_directory(unix / UPSTREAM_LOADER_BUNDLE, "Wine loader bundle")
@@ -104,6 +118,11 @@ def _rename_loader_bundle(wine: Path) -> None:
     if renamed.exists() or renamed.is_symlink():
         raise AssemblyError(f"{LOADER_BUNDLE} already exists")
     upstream.rename(renamed)
+
+    endfield = unix / ENDFIELD_LOADER_BUNDLE
+    if endfield.exists() or endfield.is_symlink():
+        raise AssemblyError(f"{ENDFIELD_LOADER_BUNDLE} already exists")
+    shutil.copytree(renamed, endfield, symlinks=True)
 
     for directory, directory_names, file_names in os.walk(wine, followlinks=False):
         for name in (*directory_names, *file_names):
@@ -126,7 +145,7 @@ def _rename_loader_bundle(wine: Path) -> None:
 _NOTICE_DESCRIPTIONS = {
     "Wine-LGPL-2.1.txt": "Wine, LGPL-2.1-or-later.",
     "DXMT-LGPL-2.1.txt": "DXMT, LGPL-2.1-or-later.",
-    "runtime/MIT.txt": "FEX, MIT.",
+    "runtime/MIT.txt": "FEX and Mesa, MIT.",
     "runtime/Apache-2.0.txt": "MoltenVK, Apache-2.0.",
 }
 
@@ -136,7 +155,9 @@ def _render_notice() -> str:
         "# Third-party notices",
         "",
         "This archive repackages the external native-arm64 Wine runtime from",
-        f"[wine-build-new]({WINE_BUILD_NEW_REPOSITORY}).",
+        f"[wine-build-new]({WINE_BUILD_NEW_REPOSITORY}), adds a local ARM64EC DXMT",
+        "build, a patched portable Mesa KosmicKrisp Vulkan driver, and the",
+        "`stepministrator.exe` launch helper (MPL-2.0).",
         "",
         "The `Licenses/external/` directory preserves the upstream `wine/share/licenses`",
         "tree, which records the Wine, FEX, and Mesa notices shipped by the external build.",
@@ -182,16 +203,25 @@ def assemble(
     output: Path,
     archive_root: Path,
     interface: Interface,
+    *,
+    mesa_root: Path | None = None,
+    stepministrator_exe: Path | None = None,
 ) -> Path:
     """Build the `Libraries/` tree. Returns that directory."""
 
     wine_root = _require_directory(wine_root, "wine root")
     dxmt_root = _require_directory(dxmt_root, "dxmt root")
+    if mesa_root is not None:
+        mesa_root = _require_directory(mesa_root, "mesa root")
+    if stepministrator_exe is not None:
+        stepministrator_exe = _require_file(stepministrator_exe, "stepministrator")
     if output.exists():
         raise AssemblyError(f"output already exists: {output}")
 
     _validate_tree(wine_root)
     _validate_tree(dxmt_root)
+    if mesa_root is not None:
+        _validate_tree(mesa_root)
 
     output.mkdir(parents=True)
 
@@ -210,6 +240,11 @@ def assemble(
     _copy_file(
         dxmt_root / "aarch64-windows" / "winemetal.dll", windows / "winemetal.dll"
     )
+    if mesa_root is not None:
+        _copy_file(mesa_root / KOSMICKRISP_DYLIB, wine / KOSMICKRISP_DYLIB)
+        _copy_file(mesa_root / KOSMICKRISP_ICD, wine / KOSMICKRISP_ICD)
+    if stepministrator_exe is not None:
+        _copy_file(stepministrator_exe, windows / STEPMINISTRATOR_BINARY)
 
     payload = output / interface.dxmt.directory / "x64"
     payload.mkdir(parents=True)

@@ -24,6 +24,13 @@ def main(argv: list[str] | None = None) -> int:
     prepare_parser.add_argument("--destination-root", type=Path)
     prepare_parser.add_argument("--target")
     prepare_parser.add_argument(
+        "--component",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="prepare only the named source component (may repeat)",
+    )
+    prepare_parser.add_argument(
         "--all-sources",
         action="store_true",
         help="clone every source of the target, not only the ones the patches change",
@@ -52,6 +59,7 @@ def main(argv: list[str] | None = None) -> int:
                 target=arguments.target,
                 all_sources=arguments.all_sources,
                 skip_patches=tuple(arguments.skip_patch),
+                components_filter=tuple(arguments.component),
             )
         else:
             print(fetch_base(target=arguments.target))

@@ -36,9 +36,11 @@ from scripts.lock.model import (
 SCHEMA_VERSION = 4
 # Each build mode fixes its minimum macOS. The lock states it and validation rejects drift.
 BUILD_MINIMUM_MACOS = {"build": "15.0", "external": "26.5"}
-SOURCE_COMPONENTS = ("wine", "dxmt", "fex")
+SOURCE_COMPONENTS = ("wine", "dxmt", "fex", "mesa")
 BASE_PROVENANCE = ("moltenvk", "wineGecko")
-ALLOWED_REPOSITORY_HOSTS = frozenset({"github.com", "gitlab.winehq.org"})
+ALLOWED_REPOSITORY_HOSTS = frozenset(
+    {"github.com", "gitlab.winehq.org", "gitlab.freedesktop.org"}
+)
 LANE_KEYS = frozenset(
     {"arch", "build", "minimumMacOS", "sources", "interface", "base", "artifact"}
 )

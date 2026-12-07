@@ -23,6 +23,7 @@ COMMANDS: dict[str, str | dict[str, str]] = {
         "manifest": "scripts.release.manifest:main",
         "assert-absent": "scripts.release.absent:main",
         "licenses": "scripts.release.licenses:main",
+        "reuse": "scripts.release.reuse:main",
     },
 }
 

@@ -1,0 +1,7 @@
+Mesa aef7195d4f0eb45087c1d3c2baa596595efe6d96
+Copyright (c) 1999-2026 Brian Paul and the Mesa contributors.
+
+Mesa KosmicKrisp uses the MIT License. The canonical text is runtime/MIT.txt.
+The native-arm64 lane builds libvulkan_kosmickrisp.dylib from this source with the
+patches in patches/kosmickrisp/.
+The upstream commit above identifies the source tree.

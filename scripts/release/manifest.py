@@ -17,6 +17,7 @@ from scripts.lib.artifact import ArtifactError, sha256, write_checksums
 from scripts.lib.console import error, info, success
 from scripts.lock.model import LOCK_PATH, Lock, LockError
 from scripts.lock.parse import load_lock
+from scripts.release.fingerprint import lane_fingerprint
 
 SCHEMA_VERSION = 1
 BUILD_REPOSITORY = "https://github.com/LuMiSxh/Arknights-MacOS-Runtime"
@@ -61,9 +62,12 @@ def _provenance(fragment: dict[str, Any], lock: Lock) -> dict[str, str]:
     if external is not None:
         provenance["externalBuildRepository"] = external["repository"]
         provenance["externalBuildCommit"] = external["commit"]
-    for name in ("wine", "dxmt"):
-        provenance[f"{name}Repository"] = _repository(fragment[name]["repository"])
-        provenance[f"{name}Commit"] = fragment[name]["commit"]
+    for name in ("wine", "dxmt", "mesa"):
+        component = fragment.get(name)
+        if not isinstance(component, dict):
+            continue
+        provenance[f"{name}Repository"] = _repository(component["repository"])
+        provenance[f"{name}Commit"] = component["commit"]
     if lane.base is not None:
         moltenvk = lane.base.provenance["moltenvk"]
         provenance["moltenvkRepository"] = _repository(moltenvk.repository)
@@ -92,8 +96,8 @@ def build_manifest(
     lane = lock.lane(target)
     components = {
         name: fragment[name]["version"]
-        for name in ("wine", "dxmt")
-        if fragment[name].get("version")
+        for name in ("wine", "dxmt", "mesa")
+        if isinstance(fragment.get(name), dict) and fragment[name].get("version")
     }
     return {
         "schemaVersion": SCHEMA_VERSION,
@@ -111,6 +115,25 @@ def build_manifest(
     }
 
 
+def _check_fragment_lock(fragment: dict[str, Any], lock_path: Path) -> None:
+    """Verify that `fragment` matches the current lock (or lane fingerprint when reused)."""
+
+    target = fragment["target"]
+    runtime_lock = fragment["runtimeLock"]
+    if fragment.get("reusedFrom"):
+        recorded_fingerprint = runtime_lock.get("laneInputSha256")
+        expected_fingerprint = lane_fingerprint(lock_path.parent, target)
+        if not recorded_fingerprint or recorded_fingerprint != expected_fingerprint:
+            raise ManifestError(
+                f"reused {target} lane fingerprint does not match the current repository inputs"
+            )
+        return
+    if runtime_lock["sha256"] != sha256(lock_path):
+        raise ManifestError(
+            f"{lock_path.name} differs from the lock that built {target}"
+        )
+
+
 def write_manifests(dist: Path, lock_path: Path = LOCK_PATH) -> list[Path]:
     """Write `runtime-<arch>.json` for every runtime that `provenance.json` lists."""
 
@@ -122,11 +145,7 @@ def write_manifests(dist: Path, lock_path: Path = LOCK_PATH) -> list[Path]:
         raise ManifestError(f"cannot read the release inputs: {problem}") from problem
     paths = []
     for fragment in provenance["runtimes"]:
-        recorded = fragment["runtimeLock"]["sha256"]
-        if recorded != sha256(lock_path):
-            raise ManifestError(
-                f"{lock_path.name} differs from the lock that built {fragment['target']}"
-            )
+        _check_fragment_lock(fragment, lock_path)
         arch = fragment["arch"]
         manifest = build_manifest(fragment, delta_records(dist, arch), lock, document)
         path = dist / manifest_name(arch)
