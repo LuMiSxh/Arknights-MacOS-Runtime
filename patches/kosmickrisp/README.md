@@ -18,11 +18,13 @@ Mesa pin: `aef7195d4f0eb45087c1d3c2baa596595efe6d96` (`main`). See
 | 0007   | `0007-kk-keep-compiled-shaders-in-the-Mesa-disk-cache-acro.patch` | Keep compiled shaders in the Mesa disk cache                  | `MESA_SHADER_CACHE_DISABLE`, `MESA_SHADER_CACHE_DIR`               | cache on  |
 | 0008   | `0008-kk-isolate-the-Metal-shader-cache-and-mark-its-FDs-c.patch` | Isolate the Metal shader cache and mark its FDs close-on-exec | `LMISXH_AKMOCL_KK_METAL_CACHE`, `LMISXH_AKMOCL_KK_METAL_CACHE_DIR` | isolated  |
 | 0009   | `0009-kk-compile-shaders-with-relaxed-math-mode.patch`            | Compile app shaders with relaxed math mode                    | not applicable                                                     | always on |
+| 0010   | `0010-kk-emit-aligned-non-packed-vectors-for-global-loads-.patch` | Emit aligned non-packed vectors for global loads and stores   | not applicable                                                     | always on |
 
 Patches 0001 to 0003 and 0005 fix the macOS 27 residency faults, frame pacing, and device-loss
 spin. Patch 0004 fixes the GPU hang in Arknights: Endfield. Patch 0006 fixes FSR3 frame generation
 memory ordering. Patches 0007 and 0008 keep shader caches warm across launches. Patch 0009 fixes
-FSR3 frame generation dark-frame flicker.
+FSR3 frame generation dark-frame flicker. Patch 0010 fixes torn coherent vector queue accesses
+that dropped terrain triangles.
 
 ## 0001 Allocation cap
 
@@ -169,6 +171,26 @@ The patch switches app-shader compilation in `kk_shader.c` from `MTL_MATH_MODE_F
 aggressive optimizations (`reassoc`, `nsz`, `arcp`, `contract`, `afn`, and fast fp32 math
 functions) and preserves infinities and NaNs. The patch is always on and has no switch.
 
+## 0010 Aligned global vector accesses
+
+Upstream casts every vector `load_global` and `store_global` pointer to a `packed_*` Metal type
+with element alignment. Apple's Metal compiler then splits a `packed_uint2` access into two
+separate 32-bit `@air.load/store.device_coherent.i32` operations.
+
+In Arknights: Endfield's LEB terrain subdivision compute kernel (`40d12fd62af956ac`), threadgroups
+pass `(patch_id, leb_heap_index)` `uint2` items through a device-coherent work queue
+(`align_mul=8, align_offset=0`), initialized to `(0xFFFFFFFF, 0xFFFFFFFF)`. Consumer threads poll
+only `v.x != 0xFFFFFFFFu`. Split 32-bit operations let a consumer observe the producer's new `.x`
+paired with the stale `0xFFFFFFFFu` `.y`, which drops that terrain triangle for the frame and
+leaves flickering black right-triangles on the ground.
+
+The patch emits non-packed Metal vectors for 2- and 4-component `load_global` and full-writemask
+`store_global` operations when NIR guarantees natural vector alignment (`nir_intrinsic_align >=
+num_components * bit_size / 8`). It keeps `vec3` accesses packed because non-packed Metal `vec3`
+has 4-component size and alignment. It keeps partial-writemask `store_global` accesses packed
+because AIR lowers partial writes on non-packed device vectors to a non-atomic read-modify-write.
+The patch is always on and has no switch.
+
 ## Investigation log
 
 ### 2026-11-29
@@ -222,6 +244,15 @@ functions) and preserves infinities and NaNs. The patch is always on and has no 
    resulting `LinearToSrgb(c / 12.92)` matched the captured dark pixels to the LSB.
 3. Patch 0009 switches app-shader compilation to `MTL_MATH_MODE_RELAXED`. Live testing in
    Arknights: Endfield confirmed that FSR3 frame generation renders without dark-frame flicker.
+4. Tracing the flickering black ground triangles in `gpudebug` and inspecting the dumped NIR for
+   the LEB terrain work-queue kernel (`40d12fd62af956ac`) showed naturally-aligned `uint2`
+   coherent queue accesses (`align_mul=8, align_offset=0`) lowered to `packed_uint2` and split by
+   Metal into two 32-bit coherent ops. An end-to-end Vulkan coherent `uvec2` producer-consumer
+   test on Apple M4 reproduced torn reads (`got_y=0xffffffff`, 288 torn in 3.27M ops) before the
+   fix and reported 0 torn reads after.
+5. Patch 0010 emits non-packed vectors for naturally-aligned 2- and 4-component global loads and
+   full-writemask stores. Live testing in Arknights: Endfield confirmed the flickering black
+   ground triangles are gone.
 
 ## Apply and build
 
