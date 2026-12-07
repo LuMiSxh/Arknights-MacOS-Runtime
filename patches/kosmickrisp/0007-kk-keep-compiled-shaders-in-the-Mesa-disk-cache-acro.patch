@@ -1,7 +1,7 @@
 From 0f69ce3c6564a4503bd424d3dfd40533e6d780c2 Mon Sep 17 00:00:00 2001
 From: LuMiSxh <76248448+LuMiSxh@users.noreply.github.com>
 Date: Tue, 1 Dec 2026 08:53:12 +0100
-Subject: [PATCH 7/8] kk: keep compiled shaders in the Mesa disk cache across
+Subject: [PATCH 7/9] kk: keep compiled shaders in the Mesa disk cache across
  launches
 
 The physical device never created a disk cache, so vk_pipeline_cache had nowhere to store the serialized shaders and every launch redid the NIR to MSL work for each pipeline. Create it keyed by the driver build id and the position invariance setting, so a rebuilt driver never loads MSL from an older compiler. MESA_SHADER_CACHE_DISABLE and MESA_SHADER_CACHE_DIR apply as for other drivers. Create the device pipeline cache that the runtime consults when the application passes none. Check the lengths, string terminators and stage of a serialized shader before using them, so a damaged entry fails to deserialize and the shader is compiled again.

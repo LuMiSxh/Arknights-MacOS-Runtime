@@ -1,0 +1,54 @@
+From bf9cf9ed06eae5fdd1baba6607fd0fe729cee0ee Mon Sep 17 00:00:00 2001
+From: LuMiSxh <76248448+LuMiSxh@users.noreply.github.com>
+Date: Mon, 7 Dec 2026 20:18:03 +0100
+Subject: [PATCH 9/9] kk: compile shaders with relaxed math mode
+
+KosmicKrisp compiled compute, vertex, and fragment libraries with MTL_MATH_MODE_FAST, which sets LLVM ninf and nnan across the translation unit. Operations with +/-INFINITY or NAN operands (such as FSR3 frame interpolation's SrgbToLinear multiply by -INFINITY) then folded to LLVM poison, forcing every interpolated pixel onto the dark linear branch and causing alternating dark/grey frames.
+
+Per-statement #pragma METAL fp math_mode(relaxed) in nir_to_msl.c does not solve this because inlined metal:: builtins such as saturate() inherit the translation unit's fast math mode and retain ninf/nnan.
+
+Switch app-shader compilation in kk_shader.c from MTL_MATH_MODE_FAST to MTL_MATH_MODE_RELAXED while keeping MTL_MATH_FLOATING_POINT_FUNCTIONS_FAST. Relaxed math preserves aggressive optimizations (reassoc, nsz, arcp, contract, afn, and fast fp32 math functions) while preserving infinities and NaNs.
+---
+ src/kosmickrisp/vulkan/kk_shader.c | 10 +++++++---
+ 1 file changed, 7 insertions(+), 3 deletions(-)
+
+diff --git a/src/kosmickrisp/vulkan/kk_shader.c b/src/kosmickrisp/vulkan/kk_shader.c
+index 06de8fb7..de0e1c3f 100644
+--- a/src/kosmickrisp/vulkan/kk_shader.c
++++ b/src/kosmickrisp/vulkan/kk_shader.c
+@@ -1295,9 +1295,13 @@ kk_compile_compute_pipeline(struct kk_device *device,
+ {
+    struct kk_physical_device *pdev = kk_device_physical(device);
+ 
++   /* Use relaxed math so Metal preserves infinities and NaNs across all ALU ops
++    * and inlined metal:: builtins (e.g. saturate). MTL_MATH_MODE_FAST sets LLVM
++    * ninf/nnan, which folds ops with +/-INFINITY or NAN operands to poison, and
++    * per-statement relaxed pragmas do not clear fast from inlined builtins. */
+    mtl_library *library = mtl_new_library(
+       device->mtl_compiler_handle, data->code, pdev->info.msl_version,
+-      MTL_MATH_MODE_FAST, MTL_MATH_FLOATING_POINT_FUNCTIONS_FAST);
++      MTL_MATH_MODE_RELAXED, MTL_MATH_FLOATING_POINT_FUNCTIONS_FAST);
+    if (library == NULL)
+       return VK_ERROR_INVALID_SHADER_NV;
+ 
+@@ -1570,7 +1574,7 @@ kk_compile_graphics_pipeline(struct kk_device *device, struct kk_shader *vs)
+    const struct msl_compile_data *vs_data = &vs->msl_data[vs_stage];
+    mtl_library *vertex_library = mtl_new_library(
+       device->mtl_compiler_handle, vs_data->code, pdev->info.msl_version,
+-      MTL_MATH_MODE_FAST, MTL_MATH_FLOATING_POINT_FUNCTIONS_FAST);
++      MTL_MATH_MODE_RELAXED, MTL_MATH_FLOATING_POINT_FUNCTIONS_FAST);
+    if (vertex_library == NULL)
+       return VK_ERROR_INVALID_SHADER_NV;
+ 
+@@ -1581,7 +1585,7 @@ kk_compile_graphics_pipeline(struct kk_device *device, struct kk_shader *vs)
+    const struct msl_compile_data *fs_data = &vs->msl_data[MESA_SHADER_FRAGMENT];
+    mtl_library *fragment_library = mtl_new_library(
+       device->mtl_compiler_handle, fs_data->code, pdev->info.msl_version,
+-      MTL_MATH_MODE_FAST, MTL_MATH_FLOATING_POINT_FUNCTIONS_FAST);
++      MTL_MATH_MODE_RELAXED, MTL_MATH_FLOATING_POINT_FUNCTIONS_FAST);
+    if (fragment_library == NULL) {
+       result = VK_ERROR_INVALID_SHADER_NV;
+       goto destroy_vertex;
+-- 
+2.54.0 (Apple Git-157)
+

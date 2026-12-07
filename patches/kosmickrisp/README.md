@@ -17,10 +17,12 @@ Mesa pin: `aef7195d4f0eb45087c1d3c2baa596595efe6d96` (`main`). See
 | 0006   | `0006-kk-fence-device-memory-around-global-and-image-atomi.patch` | Fence device memory around global and image atomics           | not applicable                                                     | always on |
 | 0007   | `0007-kk-keep-compiled-shaders-in-the-Mesa-disk-cache-acro.patch` | Keep compiled shaders in the Mesa disk cache                  | `MESA_SHADER_CACHE_DISABLE`, `MESA_SHADER_CACHE_DIR`               | cache on  |
 | 0008   | `0008-kk-isolate-the-Metal-shader-cache-and-mark-its-FDs-c.patch` | Isolate the Metal shader cache and mark its FDs close-on-exec | `LMISXH_AKMOCL_KK_METAL_CACHE`, `LMISXH_AKMOCL_KK_METAL_CACHE_DIR` | isolated  |
+| 0009   | `0009-kk-compile-shaders-with-relaxed-math-mode.patch`            | Compile app shaders with relaxed math mode                    | not applicable                                                     | always on |
 
 Patches 0001 to 0003 and 0005 fix the macOS 27 residency faults, frame pacing, and device-loss
 spin. Patch 0004 fixes the GPU hang in Arknights: Endfield. Patch 0006 fixes FSR3 frame generation
-memory ordering. Patches 0007 and 0008 keep shader caches warm across launches.
+memory ordering. Patches 0007 and 0008 keep shader caches warm across launches. Patch 0009 fixes
+FSR3 frame generation dark-frame flicker.
 
 ## 0001 Allocation cap
 
@@ -149,6 +151,24 @@ isolation and `FD_CLOEXEC` marking off. `LMISXH_AKMOCL_KK_METAL_CACHE_DIR` sets 
 cache directory (absolute, or relative to `DARWIN_USER_CACHE_DIR`). With
 `LMISXH_AKMOCL_KK_TRACE=1`, the driver logs `metal-cache` and `metal-cache-cloexec` lines.
 
+## 0009 Relaxed math mode
+
+Upstream compiles compute, vertex, and fragment libraries with `MTL_MATH_MODE_FAST`. That mode
+sets LLVM `ninf` and `nnan` across the translation unit. Operations with `+/-INFINITY` or `NAN`
+operands then fold to LLVM `poison`.
+
+In FSR3 frame generation (`ffx_frameinterpolation_pass`), `SrgbToLinear` computes
+`saturate((c - 0.04045) * (-INFINITY))`. Under `MTL_MATH_MODE_FAST`, the multiply folds to
+`poison` and `saturate(poison)` evaluates to `1.0`, which forces every interpolated pixel onto
+the dark linear branch `c / 12.92`. Per-statement `#pragma METAL fp math_mode(relaxed)` does not
+fix inlined `metal::` builtins such as `saturate()`, because they keep `fast` (`ninf`/`nnan`)
+from the library's compile options.
+
+The patch switches app-shader compilation in `kk_shader.c` from `MTL_MATH_MODE_FAST` to
+`MTL_MATH_MODE_RELAXED` and keeps `MTL_MATH_FLOATING_POINT_FUNCTIONS_FAST`. Relaxed math keeps
+aggressive optimizations (`reassoc`, `nsz`, `arcp`, `contract`, `afn`, and fast fp32 math
+functions) and preserves infinities and NaNs. The patch is always on and has no switch.
+
 ## Investigation log
 
 ### 2026-11-29
@@ -192,6 +212,17 @@ cache directory (absolute, or relative to `DARWIN_USER_CACHE_DIR`). With
    frames (`~0.32x` sRGB, UI unchanged) remain; diagnostic runs ruled out Metal 4 encoder
    barriers and `FIFO` present mode as the cause.
 
+### 2026-12-07
+
+1. A labelled Metal GPU capture traced the dark 3D frames to `ffx_frameinterpolation_pass`
+   (`cs:f8549dfc393fccbf`): its real-frame inputs were bright, its interpolated output was dark,
+   and bind logs ruled out memory aliasing across all FSR3 and render targets.
+2. Compiling the dumped MSL with `-fmetal-math-mode=fast` showed LLVM `ninf` folding
+   `(c - 0.04045) * (-INFINITY)` to `float poison` at all four `SrgbToLinear` sites. The
+   resulting `LinearToSrgb(c / 12.92)` matched the captured dark pixels to the LSB.
+3. Patch 0009 switches app-shader compilation to `MTL_MATH_MODE_RELAXED`. Live testing in
+   Arknights: Endfield confirmed that FSR3 frame generation renders without dark-frame flicker.
+
 ## Apply and build
 
 The driver is built locally on one Mac. It links Homebrew `libSPIRV-Tools`, so the build is
@@ -206,4 +237,4 @@ not portable.
 ## Integration status
 
 The lock schema has no Mesa source component, and `runtime.lock.json` does not track the Mesa
-source. The runtime lanes do not fetch, patch, or build Mesa. See [provenance.md](provenance.md) for the missing steps.
+source. The runtime lanes do not fetch, patch, or build Mesa. See [provenance.md](provenance.md).

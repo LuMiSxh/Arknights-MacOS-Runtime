@@ -141,6 +141,16 @@ These patches target Mesa `aef7195d4f0eb45087c1d3c2baa596595efe6d96`. They are n
 - Manual gate: Arknights: Endfield holds its isolated slot-0 `libraries.data` without leaking FDs into `PlatformProcess.exe` or `CefViewWing.exe`, and hits cached Metal libraries on the next launch
 - Removal: Drop when upstream KosmicKrisp isolates the Metal shader cache and Apple Metal opens cache shards with `O_CLOEXEC` or reads across shards
 
+- ID: `kk-relaxed-math-mode`
+- File: `patches/kosmickrisp/0009-kk-compile-shaders-with-relaxed-math-mode.patch`
+- Source/author: Original runtime change
+- License: MIT (Mesa)
+- Gate: Always on
+- Inactive behavior: Not applicable
+- Automated gate: Clean `git am`; Mesa build; `vkcube` renders with `MTL_DEBUG_LAYER=1` and zero validation errors; `xcrun metal -fmetal-math-mode=relaxed` emits zero `poison` for `ffx_frameinterpolation_pass`
+- Manual gate: Arknights: Endfield with FSR3 frame generation on renders without dark or grey frame flicker
+- Removal: Drop when upstream KosmicKrisp compiles shaders with `MTL_MATH_MODE_RELAXED`
+
 ## ACE
 
 Each ACE patch has one default-on gate, `LMISXH_AKMOCL_<NAME>`: unset or exactly `1` keeps the route on, and any other value keeps Wine's normal route. There is no master switch. Every patch requires hash verification and clean application. All four are Endfield FineWine ports ([provenance](../patches/wine/provenance.md)).
