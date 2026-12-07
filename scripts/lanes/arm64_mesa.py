@@ -109,16 +109,22 @@ def _write_native_file(
     python: str,
     deployment: str | None,
     launcher: tuple[str, ...],
+    compilers: tuple[str, str] | None = None,
 ) -> Path:
-    """Write a Meson native file pinning Python, compiler launcher, and macOS floor."""
+    """Write a Meson native file pinning Python, compilers, and macOS floor.
+
+    `compilers` is a (C, C++) pair written even without a launcher; when it is None, the
+    bare `clang`/`clang++` names resolve through PATH and are written only behind a launcher.
+    """
 
     binaries: list[str] = [f"python = '{python}'"]
-    if launcher:
+    c_compiler, cpp_compiler = compilers or ("clang", "clang++")
+    if launcher or compilers:
         for key, compiler in (
-            ("c", "clang"),
-            ("cpp", "clang++"),
-            ("objc", "clang"),
-            ("objcpp", "clang++"),
+            ("c", c_compiler),
+            ("cpp", cpp_compiler),
+            ("objc", c_compiler),
+            ("objcpp", cpp_compiler),
         ):
             parts = ", ".join(f"'{part}'" for part in (*launcher, compiler))
             binaries.append(f"{key} = [{parts}]")
@@ -351,6 +357,8 @@ def build_kosmickrisp_arm64(
         python=python,
         deployment=deployment,
         launcher=launcher,
+        # Earlier lane steps put llvm-mingw first on PATH, and its clang has no macOS SDK.
+        compilers=("/usr/bin/clang", "/usr/bin/clang++"),
     )
     build = root / MESA_KK_BUILD_DIRECTORY
     install = root / MESA_KK_INSTALL_DIRECTORY
