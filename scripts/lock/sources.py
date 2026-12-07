@@ -12,6 +12,7 @@ from scripts.lock.parse import load_lock
 from scripts.lock.patches import lane_patches
 
 BUILD_ROOT = ROOT / ".build"
+EXTERNAL_LOCAL_COMPONENTS = frozenset({"mesa"})
 
 
 def _run(*command: str, cwd: Path | None = None) -> None:
@@ -31,10 +32,14 @@ def prepare(
     target: str | None = None,
     all_sources: bool = False,
     skip_patches: tuple[str, ...] = (),
+    components_filter: tuple[str, ...] = (),
 ) -> None:
     lock = load_lock()
     lane = lock.lane(target)
-    if lane.build == "external":
+    if lane.build == "external" and (
+        not components_filter
+        or not set(components_filter).issubset(EXTERNAL_LOCAL_COMPONENTS)
+    ):
         raise LockError(
             f"the {lane.name} target is built externally; use the arm64 wrapper"
         )
@@ -42,9 +47,15 @@ def prepare(
     unknown = sorted(set(skip_patches) - {patch.id for patch in patches})
     if unknown:
         raise LockError(f"unknown patch to skip: {', '.join(unknown)}")
-    components = {patch.component for patch in patches}
-    if all_sources:
-        components = set(lane.sources)
+    if components_filter:
+        missing = sorted(set(components_filter) - set(lane.sources))
+        if missing:
+            raise LockError(f"unknown component for {lane.name}: {', '.join(missing)}")
+        components = set(components_filter)
+    else:
+        components = {patch.component for patch in patches}
+        if all_sources:
+            components = set(lane.sources)
     for component in sorted(components):
         source = lane.sources[component]
         destination = destination_root / source_directory(component, lane)
@@ -61,9 +72,11 @@ def prepare(
             str(destination),
         )
         _run("git", "checkout", "--detach", source.commit, cwd=destination)
-        for patch in patches:
-            if patch.component != component:
-                continue
+        component_patches = sorted(
+            (patch for patch in patches if patch.component == component),
+            key=lambda patch: patch.number,
+        )
+        for patch in component_patches:
             if patch.id in skip_patches:
                 info(f"Skipping patch {patch.id} by request")
                 continue

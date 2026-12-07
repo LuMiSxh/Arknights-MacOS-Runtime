@@ -12,10 +12,21 @@ ROLES = {
     "wine": "Windows compatibility runtime",
     "dxmt": "Direct3D-to-Metal payload",
     "fex": "x86 emulation in the external Wine tree",
+    "mesa": "KosmicKrisp Vulkan-to-Metal driver",
+}
+LABELS = {
+    "wine": "WineCX/Wine",
+    "dxmt": "DXMT",
+    "fex": "FEX",
+    "mesa": "Mesa",
 }
 MOLTENVK_SOURCE = (
     "runtime.lock.json:baseArtifact "
     "(SHA-256-pinned third-party base archive; not built from source)"
+)
+STEPMINISTRATOR_ROW = (
+    "stepministrator\tEndfield process launcher helper\t"
+    "helpers/stepministrator/stepministrator.c"
 )
 
 
@@ -48,8 +59,10 @@ def write_inventory(
             label = "FEX"
         else:
             source = f"runtime.lock.json:sources.{name}"
-            label = "WineCX/Wine" if name == "wine" else name.upper()
+            label = LABELS.get(name, name.upper())
         rows.append(f"{label}\t{role}\t{source}")
+    if artifact is not None:
+        rows.append(STEPMINISTRATOR_ROW)
     if lane.base is not None:
         rows.append(f"MoltenVK\tVulkan-to-Metal library\t{MOLTENVK_SOURCE}")
     rows.extend(

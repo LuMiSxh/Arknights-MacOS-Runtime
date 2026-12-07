@@ -1,0 +1,67 @@
+From 9db693faf3130c72c757b1b9d7b69cf1ac6aa66a Mon Sep 17 00:00:00 2001
+From: LuMiSxh <76248448+LuMiSxh@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:16:58 +0100
+Subject: [PATCH 04/11] kk: give workgroup barriers device scope when NIR asks
+ for it
+
+Metal's threadgroup_barrier() and simdgroup_barrier() order memory only at their own scope. NIR barriers with workgroup or subgroup execution scope and device or queue family memory scope lost the device scope, so writes in one threadgroup stayed invisible to another that spun on them, which hung the GPU. Emit atomic_thread_fence() at device scope for the global, ssbo and image modes before and after such a barrier.
+---
+ src/kosmickrisp/compiler/nir_to_msl.c | 28 +++++++++++++++++++++++++++
+ 1 file changed, 28 insertions(+)
+
+diff --git a/src/kosmickrisp/compiler/nir_to_msl.c b/src/kosmickrisp/compiler/nir_to_msl.c
+index 07533391..c76964ad 100644
+--- a/src/kosmickrisp/compiler/nir_to_msl.c
++++ b/src/kosmickrisp/compiler/nir_to_msl.c
+@@ -1008,6 +1008,31 @@ memory_modes_to_msl(struct nir_to_msl_ctx *ctx, nir_variable_mode modes)
+       P(ctx, "mem_flags::mem_none");
+ }
+ 
++/* Metal's threadgroup and simdgroup barriers only order memory at their own
++ * scope. A barrier that NIR scopes to the device needs an explicit fence. The
++ * returned modes are the ones the fence must cover, or 0 for no fence. */
++static nir_variable_mode
++barrier_device_fence_modes(const nir_intrinsic_instr *instr)
++{
++   const mesa_scope exec = nir_intrinsic_execution_scope(instr);
++   const mesa_scope mem = nir_intrinsic_memory_scope(instr);
++   if ((exec != SCOPE_WORKGROUP && exec != SCOPE_SUBGROUP) ||
++       (mem != SCOPE_DEVICE && mem != SCOPE_QUEUE_FAMILY))
++      return 0u;
++   return nir_intrinsic_memory_modes(instr) &
++          (nir_var_mem_global | nir_var_mem_ssbo | nir_var_image);
++}
++
++static void
++device_fence_to_msl(struct nir_to_msl_ctx *ctx, nir_variable_mode modes)
++{
++   if (modes == 0u)
++      return;
++   P_IND(ctx, "atomic_thread_fence(");
++   memory_modes_to_msl(ctx, modes);
++   P(ctx, ", memory_order_seq_cst, thread_scope::thread_scope_device);\n");
++}
++
+ static void
+ msl_interpolant_method(struct nir_to_msl_ctx *ctx, nir_src *src)
+ {
+@@ -1430,6 +1455,8 @@ intrinsic_to_msl(struct nir_to_msl_ctx *ctx, nir_intrinsic_instr *instr)
+    case nir_intrinsic_barrier: {
+       mesa_scope execution_scope = nir_intrinsic_execution_scope(instr);
+       nir_variable_mode memory_modes = nir_intrinsic_memory_modes(instr);
++      const nir_variable_mode fence_modes = barrier_device_fence_modes(instr);
++      device_fence_to_msl(ctx, fence_modes);
+       if (execution_scope == SCOPE_SUBGROUP) {
+          P_IND(ctx, "simdgroup_barrier(");
+          memory_modes_to_msl(ctx, memory_modes);
+@@ -1475,6 +1502,7 @@ intrinsic_to_msl(struct nir_to_msl_ctx *ctx, nir_intrinsic_instr *instr)
+          UNREACHABLE("bad_execution scope");
+       }
+       P(ctx, ");\n");
++      device_fence_to_msl(ctx, fence_modes);
+       break;
+    }
+    case nir_intrinsic_demote:
+-- 
+2.54.0 (Apple Git-157)
+

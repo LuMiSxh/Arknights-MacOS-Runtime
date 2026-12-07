@@ -1,0 +1,363 @@
+From b4079f819769d6c77cad275ced834f45ba9f4384 Mon Sep 17 00:00:00 2001
+From: LuMiSxh <76248448+LuMiSxh@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 13:41:06 +0100
+Subject: [PATCH 08/11] kk: isolate the Metal shader cache and mark its FDs
+ close-on-exec
+
+Apple Metal opens the lowest unlocked libraries[N].data shard in a
+process's shader cache directory and never reads entries from sibling
+shards. When multiple Wine processes share org.winehq.wine/com.apple.metal,
+background processes hold lower shards and force a game onto a different
+shard between launches, missing its compiled Metal AIR libraries.
+
+Apple Metal also opens libraries.data and libraries.list without
+O_CLOEXEC, so child processes spawned by the game inherit the open file
+descriptors and keep slot 0 locked if they outlive the game or if the game
+restarts in-session.
+
+Resolve MTLSetShaderCachePath and MTLGetShaderCachePath via dlsym. Call
+MTLSetShaderCachePath in kk_CreateInstance before MTLCopyAllDevices(),
+using a sanitized VkApplicationInfo.pApplicationName under
+DARWIN_USER_CACHE_DIR/kk/<app>/com.apple.metal (unnamed instances stay on
+the default cache). After the first Metal library compiles, mark open
+vnode FDs under the active Metal shader cache directory with FD_CLOEXEC
+once per process. Default-on gate LMISXH_AKMOCL_KK_METAL_CACHE=1 (any
+other value disables both); optional override LMISXH_AKMOCL_KK_METAL_CACHE_DIR.
+---
+ src/kosmickrisp/bridge/mtl_compiler.m     |   8 ++
+ src/kosmickrisp/bridge/mtl_device.h       |   4 +
+ src/kosmickrisp/bridge/mtl_device.m       | 152 ++++++++++++++++++++++
+ src/kosmickrisp/bridge/stubs/mtl_device.c |  15 +++
+ src/kosmickrisp/vulkan/kk_instance.c      |  63 +++++++++
+ 5 files changed, 242 insertions(+)
+
+diff --git a/src/kosmickrisp/bridge/mtl_compiler.m b/src/kosmickrisp/bridge/mtl_compiler.m
+index f0f6a612..09b25a64 100644
+--- a/src/kosmickrisp/bridge/mtl_compiler.m
++++ b/src/kosmickrisp/bridge/mtl_compiler.m
+@@ -5,7 +5,9 @@
+  */
+ 
+ #include "mtl_compiler.h"
++#include "mtl_device.h"
+ #include "mtl_format.h"
++#include <stdatomic.h>
+ 
+ #include <Metal/MTL4ComputePipeline.h>
+ #include <Metal/MTL4LibraryDescriptor.h>
+@@ -58,6 +60,12 @@
+ 
+       if (lib == nil) {
+          fprintf(stderr, "Failed to create MTLLibrary: %s\n", [error.localizedDescription UTF8String]);
++      } else {
++         static atomic_bool cache_fds_marked = false;
++         if (!atomic_load_explicit(&cache_fds_marked, memory_order_relaxed)) {
++            if (mtl_mark_shader_cache_fds_cloexec())
++               atomic_store_explicit(&cache_fds_marked, true, memory_order_relaxed);
++         }
+       }
+ 
+       return lib;
+diff --git a/src/kosmickrisp/bridge/mtl_device.h b/src/kosmickrisp/bridge/mtl_device.h
+index 8107908d..cf80d44c 100644
+--- a/src/kosmickrisp/bridge/mtl_device.h
++++ b/src/kosmickrisp/bridge/mtl_device.h
+@@ -11,12 +11,16 @@
+ #include "mtl_types.h"
+ 
+ #include <stdbool.h>
++#include <stddef.h>
+ #include <stdint.h>
+ 
+ /* TODO_KOSMICKRISP Remove */
+ struct kk_image_layout;
+ 
+ /* Device creation */
++bool mtl_set_shader_cache_path(const char *path, char *actual_out,
++                               size_t actual_out_size);
++bool mtl_mark_shader_cache_fds_cloexec(void);
+ mtl_device *mtl_device_create(void);
+ 
+ /* Device operations */
+diff --git a/src/kosmickrisp/bridge/mtl_device.m b/src/kosmickrisp/bridge/mtl_device.m
+index b02191c5..b7f392a6 100644
+--- a/src/kosmickrisp/bridge/mtl_device.m
++++ b/src/kosmickrisp/bridge/mtl_device.m
+@@ -13,8 +13,160 @@
+ #include <Metal/MTL4Counters.h>
+ #include <Metal/MTLCaptureManager.h>
+ #include <Metal/MTLDevice.h>
++#include <dlfcn.h>
++#include <fcntl.h>
++#include <libproc.h>
++#include <limits.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/param.h>
++#include <unistd.h>
+ 
+ /* Device creation */
++bool
++mtl_set_shader_cache_path(const char *path, char *actual_out,
++                          size_t actual_out_size)
++{
++   if (actual_out && actual_out_size > 0)
++      actual_out[0] = '\0';
++
++   if (!path || path[0] == '\0')
++      return false;
++
++   typedef void (*mtl_set_cache_path_fn)(NSString *);
++   typedef NSString *(*mtl_get_cache_path_fn)(void);
++   mtl_set_cache_path_fn set_path =
++      (mtl_set_cache_path_fn)dlsym(RTLD_DEFAULT, "MTLSetShaderCachePath");
++   mtl_get_cache_path_fn get_path =
++      (mtl_get_cache_path_fn)dlsym(RTLD_DEFAULT, "MTLGetShaderCachePath");
++   if (!set_path)
++      return false;
++
++   @autoreleasepool {
++      NSString *resolved = [NSString stringWithUTF8String:path];
++      if (!resolved)
++         return false;
++
++      if (![resolved hasPrefix:@"/"]) {
++         char buf[PATH_MAX];
++         size_t len = confstr(_CS_DARWIN_USER_CACHE_DIR, buf, sizeof(buf));
++         if (len == 0 || len > sizeof(buf))
++            return false;
++         NSString *base = [NSString stringWithUTF8String:buf];
++         if (!base)
++            return false;
++         resolved = [base stringByAppendingPathComponent:resolved];
++      } else {
++         while (resolved.length > 1 && [resolved hasSuffix:@"/"])
++            resolved = [resolved substringToIndex:resolved.length - 1];
++      }
++
++      NSFileManager *fm = [NSFileManager defaultManager];
++      BOOL existed = [fm fileExistsAtPath:resolved];
++      [fm createDirectoryAtPath:resolved
++          withIntermediateDirectories:YES
++                           attributes:nil
++                                error:nil];
++
++      set_path(resolved);
++      NSString *actual = get_path ? get_path() : nil;
++      if (actual && actual_out && actual_out_size > 0) {
++         const char *utf8 = [actual UTF8String];
++         if (utf8) {
++            strncpy(actual_out, utf8, actual_out_size - 1);
++            actual_out[actual_out_size - 1] = '\0';
++         }
++      }
++      bool ok = actual != nil && [actual isEqualToString:resolved];
++      if (!ok && !existed) {
++         [fm removeItemAtPath:resolved error:nil];
++         NSString *parent = [resolved stringByDeletingLastPathComponent];
++         NSArray<NSString *> *rest = [fm contentsOfDirectoryAtPath:parent error:nil];
++         if (rest && rest.count == 0)
++            [fm removeItemAtPath:parent error:nil];
++      }
++      return ok;
++   }
++}
++
++bool
++mtl_mark_shader_cache_fds_cloexec(void)
++{
++   const char *gate = getenv("LMISXH_AKMOCL_KK_METAL_CACHE");
++   if (gate != NULL && strcmp(gate, "1") != 0)
++      return true;
++
++   typedef NSString *(*mtl_get_cache_path_fn)(void);
++   mtl_get_cache_path_fn get_path =
++      (mtl_get_cache_path_fn)dlsym(RTLD_DEFAULT, "MTLGetShaderCachePath");
++   if (!get_path)
++      return true;
++
++   char cache_dir[PATH_MAX];
++   @autoreleasepool {
++      NSString *active = get_path();
++      if (!active || active.length == 0)
++         return false;
++      const char *utf8 = [active UTF8String];
++      if (!utf8 || utf8[0] == '\0')
++         return false;
++      if (!realpath(utf8, cache_dir)) {
++         strncpy(cache_dir, utf8, sizeof(cache_dir) - 1);
++         cache_dir[sizeof(cache_dir) - 1] = '\0';
++      }
++   }
++
++   size_t dir_len = strlen(cache_dir);
++   while (dir_len > 1 && cache_dir[dir_len - 1] == '/')
++      cache_dir[--dir_len] = '\0';
++   if (dir_len == 0)
++      return false;
++
++   pid_t pid = getpid();
++   int needed = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, NULL, 0);
++   if (needed <= 0)
++      return false;
++
++   int alloc_size = needed + (int)(16 * sizeof(struct proc_fdinfo));
++   struct proc_fdinfo *fds = (struct proc_fdinfo *)malloc((size_t)alloc_size);
++   if (!fds)
++      return false;
++
++   int used = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, fds, alloc_size);
++   bool found = false;
++   int marked = 0;
++   if (used > 0) {
++      int count = used / (int)sizeof(struct proc_fdinfo);
++      char fd_path[MAXPATHLEN];
++      for (int i = 0; i < count; ++i) {
++         if (fds[i].proc_fdtype != PROX_FDTYPE_VNODE)
++            continue;
++         int fd = fds[i].proc_fd;
++         if (fcntl(fd, F_GETPATH, fd_path) == -1)
++            continue;
++         if (strncmp(fd_path, cache_dir, dir_len) != 0 ||
++             fd_path[dir_len] != '/')
++            continue;
++         found = true;
++         int flags = fcntl(fd, F_GETFD);
++         if (flags >= 0 && !(flags & FD_CLOEXEC)) {
++            if (fcntl(fd, F_SETFD, flags | FD_CLOEXEC) == 0)
++               marked++;
++         }
++      }
++   }
++   free(fds);
++
++   if (found) {
++      const char *trace = getenv("LMISXH_AKMOCL_KK_TRACE");
++      if (trace != NULL && strcmp(trace, "1") == 0) {
++         fprintf(stderr, "kk-trace: metal-cache-cloexec dir=%s marked=%d\n",
++                 cache_dir, marked);
++      }
++   }
++   return found;
++}
++
+ mtl_device *
+ mtl_device_create()
+ {
+diff --git a/src/kosmickrisp/bridge/stubs/mtl_device.c b/src/kosmickrisp/bridge/stubs/mtl_device.c
+index c0c41520..d7a210b9 100644
+--- a/src/kosmickrisp/bridge/stubs/mtl_device.c
++++ b/src/kosmickrisp/bridge/stubs/mtl_device.c
+@@ -7,6 +7,21 @@
+ #include "mtl_device.h"
+ 
+ /* Device creation */
++bool
++mtl_set_shader_cache_path(const char *path, char *actual_out,
++                          size_t actual_out_size)
++{
++   if (actual_out && actual_out_size > 0)
++      actual_out[0] = '\0';
++   return false;
++}
++
++bool
++mtl_mark_shader_cache_fds_cloexec(void)
++{
++   return true;
++}
++
+ mtl_device *
+ mtl_device_create(void)
+ {
+diff --git a/src/kosmickrisp/vulkan/kk_instance.c b/src/kosmickrisp/vulkan/kk_instance.c
+index 0c8d1d32..5d5f6878 100644
+--- a/src/kosmickrisp/vulkan/kk_instance.c
++++ b/src/kosmickrisp/vulkan/kk_instance.c
+@@ -10,6 +10,13 @@
+ #include "kk_debug.h"
+ #include "kk_entrypoints.h"
+ #include "kk_physical_device.h"
++#include "kosmickrisp/bridge/mtl_device.h"
++#include <ctype.h>
++#include <limits.h>
++#include <stdatomic.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
+ 
+ #include "kk_dispatch_trampolines.h"
+ 
+@@ -99,6 +106,61 @@ kk_init_dri_options(struct kk_instance *instance)
+       });
+ }
+ 
++static void
++kk_init_metal_shader_cache(const struct kk_instance *instance)
++{
++   /* Default-on gate: enabled when unset or exactly "1". */
++   const char *gate = getenv("LMISXH_AKMOCL_KK_METAL_CACHE");
++   if (gate != NULL && strcmp(gate, "1") != 0)
++      return;
++
++   const char *app_name = instance->vk.app_info.app_name;
++   const char *override_dir = getenv("LMISXH_AKMOCL_KK_METAL_CACHE_DIR");
++   char rel_path[128];
++   const char *target = NULL;
++
++   if (override_dir != NULL && override_dir[0] != '\0') {
++      target = override_dir;
++   } else if (app_name != NULL && app_name[0] != '\0') {
++      char safe[65];
++      size_t out = 0;
++      for (const unsigned char *p = (const unsigned char *)app_name;
++           *p != '\0' && out < sizeof(safe) - 1; ++p) {
++         char c = (isalnum(*p) || *p == '.' || *p == '_' || *p == '-')
++                     ? (char)*p
++                     : '_';
++         if (out == 0 && c == '.')
++            continue;
++         safe[out++] = c;
++      }
++      safe[out] = '\0';
++      if (out > 0) {
++         snprintf(rel_path, sizeof(rel_path), "kk/%s/com.apple.metal", safe);
++         target = rel_path;
++      }
++   }
++
++   if (target == NULL)
++      return;
++
++   char actual[PATH_MAX];
++   bool ok = mtl_set_shader_cache_path(target, actual, sizeof(actual));
++
++   const char *trace = getenv("LMISXH_AKMOCL_KK_TRACE");
++   if (trace != NULL && strcmp(trace, "1") == 0) {
++      fprintf(stderr,
++              "kk-trace: metal-cache app=%s requested=%s actual=%s ok=%d\n",
++              app_name ? app_name : "(null)", target, actual, ok ? 1 : 0);
++   } else if (!ok) {
++      static atomic_bool warned = false;
++      if (!atomic_exchange(&warned, true)) {
++         fprintf(stderr,
++                 "kk: failed to set Metal shader cache path to '%s' (active: '%s')\n",
++                 target, actual);
++      }
++   }
++}
++
+ VKAPI_ATTR VkResult VKAPI_CALL
+ kk_CreateInstance(const VkInstanceCreateInfo *pCreateInfo,
+                   const VkAllocationCallbacks *pAllocator,
+@@ -127,6 +189,7 @@ kk_CreateInstance(const VkInstanceCreateInfo *pCreateInfo,
+       goto fail_alloc;
+ 
+    kk_init_dri_options(instance);
++   kk_init_metal_shader_cache(instance);
+ 
+    instance->vk.physical_devices.enumerate = kk_enumerate_physical_devices;
+    instance->vk.physical_devices.destroy = kk_physical_device_destroy;
+-- 
+2.54.0 (Apple Git-157)
+

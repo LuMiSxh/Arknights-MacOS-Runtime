@@ -24,7 +24,11 @@ on:
                     - both
                     - rosetta-x86_64
                     - native-arm64
-
+            force_rebuild:
+                description: Rebuild both lanes even when a lane's inputs match the latest published release.
+                required: false
+                type: boolean
+                default: false
 
 permissions: {}
 
@@ -44,6 +48,8 @@ jobs:
         outputs:
             x86_64: ${{ steps.plan.outputs.x86_64 }}
             arm64: ${{ steps.plan.outputs.arm64 }}
+            reuse_x86_64_from: ${{ steps.plan.outputs.reuse_x86_64_from }}
+            reuse_arm64_from: ${{ steps.plan.outputs.reuse_arm64_from }}
             release_tag: ${{ steps.plan.outputs.release_tag }}
         steps:
             - name: Check out the dispatched ref
@@ -55,43 +61,34 @@ jobs:
             - name: Install uv
               uses: astral-sh/setup-uv@v10.0.1
 
-            - name: Validate the inputs and select the lanes
+            - name: Validate the inputs and plan lane builds
               id: plan
               shell: bash
               env:
                   VERSION: ${{ inputs.version }}
                   CHANNEL: ${{ inputs.channel }}
                   TARGET: ${{ inputs.target }}
+                  FORCE_REBUILD: ${{ inputs.force_rebuild }}
                   REF_NAME: ${{ github.ref_name }}
                   DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                  GH_REPO: ${{ github.repository }}
               run: |
                   set -euo pipefail
-                  normalized="$(uv run --locked --no-dev python -c \
-                    'import sys; from scripts.release.verify import normalize_version; print(normalize_version(sys.argv[1]))' \
-                    "$VERSION")"
-                  if [[ "$normalized" != "$VERSION" ]]; then
-                    echo "error: the version must be bare SemVer, such as 1.0.0-rc1" >&2
+                  if [[ "$CHANNEL" == release && "$REF_NAME" != "$DEFAULT_BRANCH" ]]; then
+                    echo "error: dispatch a release from the default branch" >&2
                     exit 1
                   fi
-                  if [[ "$CHANNEL" == release ]]; then
-                    if [[ "$TARGET" != both ]]; then
-                      echo "error: a release builds both lanes; set target to both" >&2
-                      exit 1
-                    fi
-                    if [[ "$REF_NAME" != "$DEFAULT_BRANCH" ]]; then
-                      echo "error: dispatch a release from the default branch" >&2
-                      exit 1
-                    fi
+                  args=(
+                    --version "$VERSION"
+                    --channel "$CHANNEL"
+                    --target "$TARGET"
+                    --github-output "$GITHUB_OUTPUT"
+                  )
+                  if [[ "$FORCE_REBUILD" == true ]]; then
+                    args+=(--force-rebuild)
                   fi
-                  x86_64=false
-                  arm64=false
-                  if [[ "$TARGET" == both || "$TARGET" == rosetta-x86_64 ]]; then x86_64=true; fi
-                  if [[ "$TARGET" == both || "$TARGET" == native-arm64 ]]; then arm64=true; fi
-                  {
-                    echo "x86_64=$x86_64"
-                    echo "arm64=$arm64"
-                    echo "release_tag=v$VERSION"
-                  } >> "$GITHUB_OUTPUT"
+                  uv run --locked --no-dev -m scripts release reuse plan "${args[@]}"
 
             - name: Refuse an existing tag or release
               if: ${{ inputs.channel == 'release' }}
@@ -202,6 +199,45 @@ jobs:
                   if-no-files-found: error
                   retention-days: 3
 
+    reuse-x86_64:
+        needs: prepare
+        if: ${{ needs.prepare.outputs.reuse_x86_64_from != '' }}
+        runs-on: ubuntu-24.04
+        timeout-minutes: 15
+        permissions:
+            contents: read
+        steps:
+            - name: Check out the dispatched ref
+              uses: actions/checkout@v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Install uv
+              uses: astral-sh/setup-uv@v10.0.1
+
+            - name: Fetch and verify the unchanged x86_64 lane
+              shell: bash
+              env:
+                  FROM_TAG: ${{ needs.prepare.outputs.reuse_x86_64_from }}
+                  VERSION: ${{ inputs.version }}
+                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                  GH_REPO: ${{ github.repository }}
+              run: |
+                  set -euo pipefail
+                  uv run --locked --no-dev -m scripts release reuse fetch \
+                    --from-tag "$FROM_TAG" \
+                    --target rosetta-x86_64 \
+                    --version "$VERSION" \
+                    --output .build/out/rosetta-x86_64
+
+            - name: Upload the reused lane outputs
+              uses: actions/upload-artifact@v7.0.1
+              with:
+                  name: runtime-rosetta-x86_64
+                  path: ${{ github.workspace }}/.build/out/rosetta-x86_64/*
+                  if-no-files-found: error
+                  retention-days: 3
+
     smoke-x86_64:
         name: smoke (${{ matrix.runner }})
         needs: build-x86_64
@@ -242,7 +278,7 @@ jobs:
                       -ld3d11 -ldxgi -luser32 -ldxguid -luuid
 
             - name: Download the runtime artifact
-              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              uses: actions/download-artifact@v8.0.2
               with:
                   name: runtime-rosetta-x86_64
                   path: ${{ runner.temp }}/artifact
@@ -311,7 +347,7 @@ jobs:
             CCACHE_DIR: ${{ github.workspace }}/.ccache
             CCACHE_BASEDIR: ${{ github.workspace }}
             CCACHE_COMPILERCHECK: content
-            CCACHE_MAXSIZE: 2G
+            CCACHE_MAXSIZE: 4G
             LMISXH_AKMOCL_CCACHE: ccache
         steps:
             - name: Check out the dispatched ref
@@ -329,6 +365,21 @@ jobs:
             - name: Run repository checks
               run: just check
 
+            - name: Install build tools
+              run: brew install ccache llvm llvm@15 spirv-llvm-translator spirv-tools meson ninja bison flex pkg-config
+
+            - name: Compute Mesa cache keys
+              id: mesa-cache
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  mesa_commit="$(jq -r '.lanes["native-arm64"].sources.mesa.commit' runtime.lock.json)"
+                  llvm_version="$("$(brew --prefix llvm)/bin/llvm-config" --version)"
+                  {
+                    echo "mesa_commit=$mesa_commit"
+                    echo "llvm_version=$llvm_version"
+                  } >> "$GITHUB_OUTPUT"
+
             - name: Restore compiler cache
               uses: actions/cache@v4.3.0
               with:
@@ -345,6 +396,20 @@ jobs:
                       ${{ github.workspace }}/.build/arm64/wine-build-source
                       ${{ github.workspace }}/.build/arm64/dxmt-source
                   key: ${{ runner.os }}-${{ runner.arch }}-arm64-sources-${{ hashFiles('runtime.lock.json') }}
+
+            - name: Restore pinned Mesa source
+              uses: actions/cache@v4.3.0
+              with:
+                  path: ${{ github.workspace }}/.build/arm64/mesa-source
+                  key: ${{ runner.os }}-${{ runner.arch }}-arm64-mesa-source-${{ steps.mesa-cache.outputs.mesa_commit }}
+                  restore-keys: |
+                      ${{ runner.os }}-${{ runner.arch }}-arm64-mesa-source-
+
+            - name: Restore host mesa_clc tools
+              uses: actions/cache@v4.3.0
+              with:
+                  path: ${{ github.workspace }}/.build/arm64/mesa-clc-install
+                  key: ${{ runner.os }}-${{ runner.arch }}-arm64-mesa-clc-${{ steps.mesa-cache.outputs.mesa_commit }}-${{ steps.mesa-cache.outputs.llvm_version }}
 
             - name: Restore the llvm-mingw archive
               uses: actions/cache@v4.3.0
@@ -390,9 +455,6 @@ jobs:
                   tar -xf "$archive" -C "$toolchain" --strip-components=1
                   echo "LLVM_MINGW_ROOT=$GITHUB_WORKSPACE/$toolchain" >> "$GITHUB_ENV"
 
-            - name: Install build tools
-              run: brew install ccache llvm@15 meson ninja bison flex pkg-config
-
             # Some runner images ship Xcode without the Metal toolchain.
             - name: Install the Metal toolchain when missing
               run: |
@@ -405,7 +467,6 @@ jobs:
               env:
                   VERSION: ${{ inputs.version }}
                   CHANNEL: ${{ inputs.channel }}
-
                   ARM64_RUNTIME_CATALOG_URL: ${{ secrets.ARM64_RUNTIME_CATALOG_URL }}
                   CC: ccache clang
                   CXX: ccache clang++
@@ -437,6 +498,45 @@ jobs:
                   if-no-files-found: error
                   retention-days: 3
 
+    reuse-arm64:
+        needs: prepare
+        if: ${{ needs.prepare.outputs.reuse_arm64_from != '' }}
+        runs-on: ubuntu-24.04
+        timeout-minutes: 15
+        permissions:
+            contents: read
+        steps:
+            - name: Check out the dispatched ref
+              uses: actions/checkout@v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Install uv
+              uses: astral-sh/setup-uv@v10.0.1
+
+            - name: Fetch and verify the unchanged ARM64 lane
+              shell: bash
+              env:
+                  FROM_TAG: ${{ needs.prepare.outputs.reuse_arm64_from }}
+                  VERSION: ${{ inputs.version }}
+                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                  GH_REPO: ${{ github.repository }}
+              run: |
+                  set -euo pipefail
+                  uv run --locked --no-dev -m scripts release reuse fetch \
+                    --from-tag "$FROM_TAG" \
+                    --target native-arm64 \
+                    --version "$VERSION" \
+                    --output .build/out/native-arm64
+
+            - name: Upload the reused lane outputs
+              uses: actions/upload-artifact@v7.0.1
+              with:
+                  name: runtime-native-arm64
+                  path: ${{ github.workspace }}/.build/out/native-arm64/*
+                  if-no-files-found: error
+                  retention-days: 3
+
     smoke-arm64:
         name: smoke (native ARM64)
         needs: build-arm64
@@ -454,12 +554,12 @@ jobs:
                   sysctl -n kern.hv_vmm_present
 
             - name: Download the runtime artifact
-              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              uses: actions/download-artifact@v8.0.2
               with:
                   name: runtime-native-arm64
                   path: ${{ runner.temp }}/artifact
 
-            - name: Extract the runtime and print the loader entitlements
+            - name: Extract the runtime and verify loaders and bundled components
               shell: bash
               run: |
                   set -euo pipefail
@@ -470,14 +570,32 @@ jobs:
                   tar -xJf "$archive" -C "$runtime_dir"
                   xattr -dr com.apple.quarantine "$runtime_dir" || true
                   wine="$(find "$runtime_dir" -path '*/bin/wine64' -print -quit)"
+                  endfield="$(find "$runtime_dir" -path '*/bin/Endfield' -print -quit)"
                   if [ -z "$wine" ]; then
                       echo "::error::the ARM64 runtime has no bin/wine64"
                       exit 1
                   fi
-                  ls -l "$wine"
+                  if [ -z "$endfield" ]; then
+                      echo "::error::the ARM64 runtime has no bin/Endfield"
+                      exit 1
+                  fi
+                  runtime_root="$(dirname "$(dirname "$wine")")"
+                  for required in \
+                      "lib/libvulkan_kosmickrisp.dylib" \
+                      "share/vulkan/icd.d/kosmickrisp_mesa_icd.aarch64.json" \
+                      "lib/wine/aarch64-windows/stepministrator.exe"; do
+                      if [ ! -f "$runtime_root/$required" ]; then
+                          echo "::error::the ARM64 runtime is missing $required"
+                          exit 1
+                      fi
+                  done
+                  ls -l "$wine" "$endfield"
                   codesign -d --entitlements :- "$wine" > "$log_dir/entitlements.txt" 2>&1 || true
-                  echo "entitlements:"
+                  codesign -d --entitlements :- "$endfield" > "$log_dir/endfield-entitlements.txt" 2>&1 || true
+                  echo "entitlements (wine64):"
                   cat "$log_dir/entitlements.txt"
+                  echo "entitlements (Endfield):"
+                  cat "$log_dir/endfield-entitlements.txt"
 
             - name: Boot a prefix and run cmd /c ver
               shell: bash
@@ -502,22 +620,24 @@ jobs:
                   stack_overflow="$(grep -h -c 'stack overflow' "$log_dir"/*.log 2>/dev/null | awk '{sum += $1} END {print sum + 0}')"
                   entitlement="$(grep -c 'com.apple.developer.cross-architecture-support' "$log_dir/entitlements.txt" 2>/dev/null)"
                   entitlement="${entitlement:-0}"
+                  endfield_entitlement="$(grep -c 'com.apple.developer.cross-architecture-support' "$log_dir/endfield-entitlements.txt" 2>/dev/null)"
+                  endfield_entitlement="${endfield_entitlement:-0}"
                   ver_line="$(grep -m 1 'Microsoft Windows' "$log_dir/ver.log" 2>/dev/null)"
-                  result="RESULT runner=$RUNNER_LABEL wineboot=$wineboot_rc ver=$ver_rc x18_unavailable=$x18_unavailable stack_overflow=$stack_overflow entitlement=$entitlement ver=[$ver_line]"
+                  result="RESULT runner=$RUNNER_LABEL wineboot=$wineboot_rc ver=$ver_rc x18_unavailable=$x18_unavailable stack_overflow=$stack_overflow entitlement=$entitlement endfield_entitlement=$endfield_entitlement ver=[$ver_line]"
                   echo "$result" | tee -a "$log_dir/result.txt" >> "$GITHUB_STEP_SUMMARY"
                   # A runtime that cannot boot a prefix, report its version, or keep x18 must not ship.
                   if [ "$wineboot_rc" -ne 0 ] || [ "$ver_rc" -ne 0 ] || [ "$x18_unavailable" -ne 0 ] || [ "$stack_overflow" -ne 0 ]; then
                       echo "::error::ARM64 smoke failed on $RUNNER_LABEL: $result"
                       exit 1
                   fi
-                  if [ "$entitlement" -eq 0 ]; then
-                      echo "::error::the ARM64 loader lacks com.apple.developer.cross-architecture-support"
+                  if [ "$entitlement" -eq 0 ] || [ "$endfield_entitlement" -eq 0 ]; then
+                      echo "::error::an ARM64 loader lacks com.apple.developer.cross-architecture-support"
                       exit 1
                   fi
 
             - name: Upload the smoke logs
               if: ${{ always() }}
-              uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+              uses: actions/upload-artifact@v7.0.1
               with:
                   name: smoke-arm64
                   path: ${{ runner.temp }}/logs
@@ -527,8 +647,21 @@ jobs:
     # Combining runs repository code, so it gets read-only permissions. The publish job
     # downloads its output and never checks out the repository.
     combine:
-        needs: [prepare, build-x86_64, smoke-x86_64, build-arm64, smoke-arm64]
-        if: ${{ inputs.channel == 'release' }}
+        needs: [prepare, build-x86_64, smoke-x86_64, reuse-x86_64, build-arm64, smoke-arm64, reuse-arm64]
+        if: >-
+            ${{
+              !failure() && !cancelled()
+              && inputs.channel == 'release'
+              && needs.prepare.result == 'success'
+              && (
+                (needs.prepare.outputs.x86_64 == 'true' && needs.smoke-x86_64.result == 'success')
+                || (needs.prepare.outputs.reuse_x86_64_from != '' && needs.reuse-x86_64.result == 'success')
+              )
+              && (
+                (needs.prepare.outputs.arm64 == 'true' && needs.smoke-arm64.result == 'success')
+                || (needs.prepare.outputs.reuse_arm64_from != '' && needs.reuse-arm64.result == 'success')
+              )
+            }}
         runs-on: ubuntu-24.04
         timeout-minutes: 15
         permissions:
@@ -560,6 +693,8 @@ jobs:
                   VERSION: ${{ inputs.version }}
                   LANES_DIRECTORY: ${{ runner.temp }}/lanes
                   RELEASE_DIRECTORY: ${{ runner.temp }}/release
+                  REUSE_X86_64_FROM: ${{ needs.prepare.outputs.reuse_x86_64_from }}
+                  REUSE_ARM64_FROM: ${{ needs.prepare.outputs.reuse_arm64_from }}
               run: |
                   set -euo pipefail
                   uv run --locked --no-dev -m scripts release combine \
@@ -574,6 +709,14 @@ jobs:
                     echo "Runtime lanes: x86_64 (Rosetta 2) and native ARM64."
                     echo
                     echo "The ARM64 lane ships an external Wine artifact ($artifact). Huge thanks to @riverfog7 for providing this runtime. Built in the [wine-build-new](https://github.com/riverfog7/wine-build-new) repository."
+                    if [[ -n "$REUSE_X86_64_FROM" ]]; then
+                      echo
+                      echo "The \`rosetta-x86_64\` lane was unchanged and reused verbatim from \`$REUSE_X86_64_FROM\`."
+                    fi
+                    if [[ -n "$REUSE_ARM64_FROM" ]]; then
+                      echo
+                      echo "The \`native-arm64\` lane was unchanged and reused verbatim from \`$REUSE_ARM64_FROM\`."
+                    fi
                   } > "$RUNNER_TEMP/RELEASE-NOTES.md"
                   mv "$RUNNER_TEMP/RELEASE-NOTES.md" "$RELEASE_DIRECTORY/RELEASE-NOTES.md"
 

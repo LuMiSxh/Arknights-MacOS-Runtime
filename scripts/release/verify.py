@@ -60,6 +60,8 @@ EXTERNAL_TARGET = NATIVE_ARM64_TARGET
 
 EXTERNAL_SOURCE_ARCHIVE_MEMBERS = (
     "wine-build-new",
+    "patches",
+    "helpers",
     "runtime.lock.json",
     "docs",
 )

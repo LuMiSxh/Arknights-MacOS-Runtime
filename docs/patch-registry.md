@@ -57,6 +57,120 @@ Both `Present` paths keep `UpdateStatistics` behind `DXMT_DEBUG`, which avoids i
 
 The display query leak patch is not carried. The pin moved to DXMT 0.80-361, which contains the fix. The pinned commit is <!-- pin:dxmt.commit|code -->`0060b56d03e841f345dd6c261342b43a8cf8ad4a`<!-- /pin -->.
 
+## KosmicKrisp
+
+These patches target Mesa `aef7195d4f0eb45087c1d3c2baa596595efe6d96`. They are not in `runtime.lock.json` and no lane builds them. See [provenance](../patches/kosmickrisp/provenance.md).
+
+- ID: `kk-keep-allocation-cap`
+- File: `patches/kosmickrisp/0001-kk-keep-the-allocation-cap-on-macOS-27.patch`
+- Source/author: Original runtime change
+- License: MIT (Mesa)
+- Gate: Always on
+- Inactive behavior: Not applicable
+- Automated gate: Clean `git am`; Mesa build
+- Manual gate: An oversized allocation returns `VK_ERROR_OUT_OF_DEVICE_MEMORY` on macOS 27
+- Removal: Drop when upstream keeps the cap on macOS 27 or fixes the kernel fault
+
+- ID: `kk-device-bo-cache`
+- File: `patches/kosmickrisp/0002-kk-recycle-freed-BOs-in-a-device-cache.patch`
+- Source/author: Original runtime change
+- License: MIT (Mesa)
+- Gate: Always on
+- Inactive behavior: Not applicable
+- Automated gate: Clean `git am`; Mesa build; a freed and reallocated 64 KB BO returns zero-filled memory
+- Manual gate: A game session reuses BOs without kernel GPU driver faults or stale descriptor data
+- Removal: Drop when upstream recycles freed BOs safely
+
+- ID: `kk-per-command-buffer-residency`
+- File: `patches/kosmickrisp/0003-kk-attach-residency-sets-per-command-buffer.patch`
+- Source/author: Original runtime change
+- License: MIT (Mesa)
+- Gate: Always on
+- Inactive behavior: Not applicable
+- Automated gate: Clean `git am`; Mesa build; offline Vulkan barrier and pipeline tests pass
+- Manual gate: A game session renders with no kernel GPU driver fault (`IOGPUCommandDescriptor::prepare`) and no WindowServer freeze
+- Removal: Drop when the kernel GPU driver accepts changes to a queue residency set, or upstream attaches sets per command buffer
+
+- ID: `kk-device-scope-barriers`
+- File: `patches/kosmickrisp/0004-kk-give-workgroup-barriers-device-scope-when-NIR-ask.patch`
+- Source/author: Original runtime change
+- License: MIT (Mesa)
+- Gate: Always on
+- Inactive behavior: Not applicable
+- Automated gate: Clean `git am`; Mesa build; `vkcube` renders with no error line
+- Manual gate: Arknights: Endfield runs on Vulkan with no GPU hang; shader `cs:a4d6ecae71cb1b11` completes
+- Removal: Drop when upstream KosmicKrisp emits device scope fences for workgroup barriers
+
+- ID: `kk-drawable-residency-device-loss`
+- File: `patches/kosmickrisp/0005-kk-attach-drawable-residency-bound-frame-latency-and.patch`
+- Source/author: Original runtime change
+- License: MIT (Mesa)
+- Gate: `LMISXH_AKMOCL_KK_MAX_FRAME_LATENCY` (default `2`; `0` disables the frame-latency cap; drawable residency and device-loss fast-fail are always on)
+- Inactive behavior: `LMISXH_AKMOCL_KK_MAX_FRAME_LATENCY=0` removes the acquire-side in-flight frame cap while keeping per-command-buffer drawable residency and device-loss fast-fail active
+- Automated gate: Clean `git am`; Mesa build; `vkcube` renders with default and `LMISXH_AKMOCL_KK_MAX_FRAME_LATENCY=0`
+- Manual gate: A game session shows no WindowServer freeze and no kernel prepare fault; frame pacing stays flat on a 3-drawable `IMMEDIATE` swapchain; device loss returns `VK_ERROR_DEVICE_LOST` without a CPU spin
+- Removal: Drop when upstream attaches drawable residency per command buffer, bounds swapchain frame latency, and fails fast on device loss
+
+- ID: `kk-atomic-device-fences`
+- File: `patches/kosmickrisp/0006-kk-fence-device-memory-around-global-and-image-atomi.patch`
+- Source/author: Original runtime change
+- License: MIT (Mesa)
+- Gate: Always on
+- Inactive behavior: Not applicable
+- Automated gate: Clean `git am`; Mesa build; `kosmicomp` emits device-scope `mem_device | mem_texture` fences around `atomic_load_explicit` and `atomic_store_explicit`
+- Manual gate: FSR3 frame generation renders without SPD synchronization stripes
+- Removal: Drop when upstream KosmicKrisp fences global and image atomics
+
+- ID: `kk-shader-disk-cache`
+- File: `patches/kosmickrisp/0007-kk-keep-compiled-shaders-in-the-Mesa-disk-cache-acro.patch`
+- Source/author: Original runtime change
+- License: MIT (Mesa)
+- Gate: Always on; `MESA_SHADER_CACHE_DISABLE=1` turns the cache off, `MESA_SHADER_CACHE_DIR` moves it
+- Inactive behavior: Every launch compiles shaders again
+- Automated gate: Clean `git am`; Mesa build
+- Manual gate: Warm launches of Arknights: Endfield reuse cached MSL from the Mesa disk cache
+- Removal: Drop when upstream KosmicKrisp keeps a disk cache for the device
+
+- ID: `kk-metal-shader-cache-isolation`
+- File: `patches/kosmickrisp/0008-kk-isolate-the-Metal-shader-cache-and-mark-its-FDs-c.patch`
+- Source/author: Original runtime change
+- License: MIT (Mesa)
+- Gate: `LMISXH_AKMOCL_KK_METAL_CACHE` (default on: unset or exactly `1`); `LMISXH_AKMOCL_KK_METAL_CACHE_DIR` overrides the directory; `LMISXH_AKMOCL_KK_TRACE=1` logs `metal-cache` and `metal-cache-cloexec`
+- Inactive behavior: Metal uses the default process cache path and leaves `libraries.data` and `libraries.list` inheritable across `exec`
+- Automated gate: Clean `git am`; Mesa build; concurrent named Vulkan processes write separate slot-0 `libraries.data` shards without creating `libraries1.data`, and spawned children inherit 0 Metal cache FDs
+- Manual gate: Arknights: Endfield holds its isolated slot-0 `libraries.data` without leaking FDs into `PlatformProcess.exe` or `CefViewWing.exe`, and hits cached Metal libraries on the next launch
+- Removal: Drop when upstream KosmicKrisp isolates the Metal shader cache and Apple Metal opens cache shards with `O_CLOEXEC` or reads across shards
+
+- ID: `kk-relaxed-math-mode`
+- File: `patches/kosmickrisp/0009-kk-compile-shaders-with-relaxed-math-mode.patch`
+- Source/author: Original runtime change
+- License: MIT (Mesa)
+- Gate: Always on
+- Inactive behavior: Not applicable
+- Automated gate: Clean `git am`; Mesa build; `vkcube` renders with `MTL_DEBUG_LAYER=1` and zero validation errors; `xcrun metal -fmetal-math-mode=relaxed` emits zero `poison` for `ffx_frameinterpolation_pass`
+- Manual gate: Arknights: Endfield with FSR3 frame generation on renders without dark or grey frame flicker
+- Removal: Drop when upstream KosmicKrisp compiles shaders with `MTL_MATH_MODE_RELAXED`
+
+- ID: `kk-aligned-global-vectors`
+- File: `patches/kosmickrisp/0010-kk-emit-aligned-non-packed-vectors-for-global-loads-.patch`
+- Source/author: Original runtime change
+- License: MIT (Mesa)
+- Gate: Always on
+- Inactive behavior: Not applicable
+- Automated gate: Clean `git am`; Mesa build; `vkcube` renders with `MTL_DEBUG_LAYER=1` and zero validation errors; Vulkan coherent `uvec2` producer-consumer test reports 0 torn reads across 3.27M ops on Apple M4
+- Manual gate: Arknights: Endfield terrain snow renders without flickering black right-triangles
+- Removal: Drop when upstream KosmicKrisp emits aligned non-packed vectors for naturally-aligned `load_global` and `store_global` accesses
+
+- ID: `kk-compact-pipeline-cache`
+- File: `patches/kosmickrisp/0011-kk-deduplicate-and-compress-serialized-MSL-in-pipeli.patch`
+- Source/author: Original runtime change
+- License: MIT (Mesa)
+- Gate: Always on
+- Inactive behavior: Not applicable
+- Automated gate: Clean `git am`; Mesa build; offline Vulkan `VkPipelineCache` round-trip test passes under `MTL_DEBUG_LAYER=1` for compute, graphics, vertex-only, and corrupt/truncated blobs with zero Metal validation errors and byte-exact re-serialization
+- Manual gate: Arknights: Endfield writes `vulkan_pso_cache.bin` without write errors (~935 MiB instead of failing at 3.23 GiB) and skips the shader warmup screen on warm launches
+- Removal: Drop when upstream KosmicKrisp stops duplicating non-VS MSL and compacts serialized pipeline cache blobs
+
 ## ACE
 
 Each ACE patch has one default-on gate, `LMISXH_AKMOCL_<NAME>`: unset or exactly `1` keeps the route on, and any other value keeps Wine's normal route. There is no master switch. Every patch requires hash verification and clean application. All four are Endfield FineWine ports ([provenance](../patches/wine/provenance.md)).
@@ -192,14 +306,14 @@ The patch turns the feature off for the whole process when the program is `Platf
 
 The `native-arm64` lane carries these patches. The release verifier checks that this page names each one:
 
-| Patch                                                    | Gate                | Default    |
-| -------------------------------------------------------- | ------------------- | ---------- |
-| `fex-arm64ec-restore-carried-eflags`                     | `_EFLAGS`           | on         |
-| `wine-ntdll-carry-eflags-af-df`                          | `_EFLAGS`           | on         |
-| `wine-ntdll-hybrid-thread-entry`                         | `_HYBRID_THREAD`    | on         |
-| `wine-ntdll-name-the-macos-loader-link-after-the-application` | `_LOADER_LINK`  | on         |
-| `wine-winemac-name-the-application-menu-after-the-program`    | `_LOADER_LINK`  | on         |
-| `wine-ntdll-promote-cx-unix-environment-variables`       | none                | always on  |
+| Patch                                                         | Gate             | Default   |
+| ------------------------------------------------------------- | ---------------- | --------- |
+| `fex-arm64ec-restore-carried-eflags`                          | `_EFLAGS`        | on        |
+| `wine-ntdll-carry-eflags-af-df`                               | `_EFLAGS`        | on        |
+| `wine-ntdll-hybrid-thread-entry`                              | `_HYBRID_THREAD` | on        |
+| `wine-ntdll-name-the-macos-loader-link-after-the-application` | `_LOADER_LINK`   | on        |
+| `wine-winemac-name-the-application-menu-after-the-program`    | `_LOADER_LINK`   | on        |
+| `wine-ntdll-promote-cx-unix-environment-variables`            | none             | always on |
 
 The FEX patch shares `LMISXH_AKMOCL_EFLAGS` with Wine patch `0001`, and both use the same opt-out
 semantics. `0001` and `0002` default on: unset or exactly `1` keeps the patch on. `0016` and `0017`

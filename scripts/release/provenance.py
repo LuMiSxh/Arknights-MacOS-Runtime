@@ -15,6 +15,7 @@ from scripts.lanes import Target
 from scripts.lib.artifact import sha256
 from scripts.lock.model import ARCHIVE_SCHEMA_VERSION, LockError
 from scripts.lock.parse import load_lock
+from scripts.release.fingerprint import lane_fingerprint
 
 LOCK_FILE_NAME = "runtime.lock.json"
 COMMIT_PATTERN = re.compile(r"^[0-9a-f]{40}$")
@@ -33,13 +34,15 @@ def runtime_lock_provenance(repository_root: Path, target: str) -> dict[str, Any
     try:
         lane = load_lock(lock_path, repository_root=repository_root).lane(target)
         document = json.loads(lock_path.read_text(encoding="utf-8"))
-    except (LockError, OSError) as error:
+        fingerprint = lane_fingerprint(repository_root, lane.name)
+    except (LockError, OSError, ValueError) as error:
         raise ProvenanceInputError(
             f"runtime lock validation failed: {error}"
         ) from error
     return {
         "path": LOCK_FILE_NAME,
         "sha256": sha256(lock_path),
+        "laneInputSha256": fingerprint,
         "contents": _lane_contents(document, lane.name),
     }
 
@@ -130,6 +133,7 @@ def runtime_fragment(
     runtime_lock: dict[str, Any],
     wine: dict[str, Any],
     dxmt: dict[str, Any],
+    mesa: dict[str, Any] | None = None,
     runtime_archive: Path,
     source_archive: Path,
     validation: dict[str, Any],
@@ -143,7 +147,7 @@ def runtime_fragment(
 
     if COMMIT_PATTERN.fullmatch(source_commit) is None:
         raise ProvenanceInputError("release commit must be a full commit hash")
-    return {
+    fragment: dict[str, Any] = {
         "target": target.name,
         "arch": target.arch,
         "version": version,
@@ -156,6 +160,9 @@ def runtime_fragment(
         "validation": validation,
         "buildToolchain": build_toolchain,
     }
+    if mesa is not None:
+        fragment["mesa"] = mesa
+    return fragment
 
 
 def write_fragment(path: Path, fragment: dict[str, Any]) -> Path:

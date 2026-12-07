@@ -27,7 +27,7 @@ NIX_INVENTORY_ROLE = "Bundled Nix library"
 BUILD_ONLY_NIX_PACKAGES = frozenset(("vulkan-headers",))
 TARGET_COMPONENTS = {
     "rosetta-x86_64": frozenset(("Wine", "DXMT", "MoltenVK")),
-    "native-arm64": frozenset(("Wine", "DXMT", "FEX")),
+    "native-arm64": frozenset(("Wine", "DXMT", "FEX", "Mesa")),
 }
 TARGETS = tuple(TARGET_COMPONENTS)
 DEFAULT_TARGET = "rosetta-x86_64"
@@ -435,6 +435,11 @@ def render_notice(index: dict[str, Any], licenses_root: Path) -> str:
         sources.append(
             "- Wine and DXMT: The corresponding-source archive of the same release "
             "contains the modified source and the build scripts."
+        )
+    if "Mesa" in names:
+        sources.append(
+            "- Mesa: The corresponding-source archive contains the KosmicKrisp patches. "
+            "The upstream commit in the table identifies the source."
         )
     if "FEX" in names:
         sources.append(

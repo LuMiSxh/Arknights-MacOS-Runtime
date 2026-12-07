@@ -2,7 +2,8 @@
 
 The ARM64 lane builds a native ARM64 Wine runtime for macOS 26.5 or newer. The x86_64 lane runs Wine
 under Rosetta 2 and remains the default. The Wine payload is built outside this repository; this
-repository builds DXMT, repacks the client tree, validates it, and creates a draft release.
+repository builds DXMT, KosmicKrisp (Mesa), and `stepministrator.exe`, repacks the client tree,
+validates it, and creates a draft release.
 
 The x86_64 lane stays the default until the game passes the compatibility checks. ACE is untested on the ARM64 lane.
 
@@ -19,7 +20,7 @@ The **Runtime Build** workflow reads the catalog URL from the repository secret 
 
 The catalog and archive URLs never appear in output, assets, or provenance.
 
-The lock declares `native-arm64` with `build: external`. `uv run --locked --no-dev -m scripts.lock prepare --target native-arm64` refuses the target.
+The lock declares `native-arm64` with `build: external`. `uv run --locked --no-dev -m scripts lock prepare --target native-arm64` refuses the full target, while `--component mesa` clones and patches Mesa.
 
 ## Shipped artifact
 
@@ -36,24 +37,31 @@ The artifact layout is:
 ```text
 wine/                       # lowercase
   bin/wine -> ../lib/wine/aarch64-unix/Arknights.app/...
+  bin/Endfield -> ../lib/wine/aarch64-unix/Arknights Endfield.app/...
   bin/wineserver
+  lib/libvulkan_kosmickrisp.dylib
   lib/wine/aarch64-unix/
   lib/wine/aarch64-windows/
+    stepministrator.exe
   lib/wine/i386-windows/
   share/licenses/           # Wine ARM64EC, FEX, Mesa, DXMT, DXVK
+  share/vulkan/icd.d/
+    kosmickrisp_mesa_icd.aarch64.json
 ```
 
-`provenance-arm64.json` records the build commit, the resolved `runtimeLock`, and the validation report. It records the selected catalog id, SHA-256, and size under `wine.artifact`. `just combine` merges this fragment into `provenance.json`.
+`provenance-arm64.json` records the build commit, the resolved `runtimeLock`, and the validation report. It records the selected catalog id, SHA-256, and size under `wine.artifact`, plus the pinned `dxmt` and `mesa` sources. `just combine` merges this fragment into `provenance.json`.
 
-The external archive has no `wine64` or `Arknights` link. Newer catalog releases (`alpha-5` and later) bundle builtin DXMT and `winemetal.so`, but their `winemetal.so` targets a newer macOS SDK than our 26.5 floor. `scripts/lanes/arm64_assemble.py` adds `Wine/bin/wine64` and `Wine/bin/Arknights`, replaces `winemetal.so`, `winemetal.dll`, and the builtin `d3d10core.dll`, `d3d11.dll`, and `dxgi.dll` modules with our locally built macOS 26.5 DXMT build, and stages the native-loader copies under `DXMT/x64/` outside the signed `Arknights.app` bundle. The wrapper renames riverfog's `wine.app` to `Arknights.app`. macOS labels the game process in the Dock with the bundle folder name, so the rename shows the game name instead of `wine`. The wrapper also repoints every symlink that named the old bundle.
+The external archive has no `wine64`, `Arknights`, or `Endfield` links. Newer catalog releases (`alpha-5` and later) bundle builtin DXMT and `winemetal.so`, but their `winemetal.so` targets a newer macOS SDK than our 26.5 floor. `scripts/lanes/arm64_assemble.py` adds `Wine/bin/wine64`, `Wine/bin/Arknights`, and `Wine/bin/Endfield`, replaces `winemetal.so`, `winemetal.dll`, and the builtin `d3d10core.dll`, `d3d11.dll`, and `dxgi.dll` modules with our locally built macOS 26.5 DXMT build, replaces `libvulkan_kosmickrisp.dylib` and its ICD JSON with our patched portable Mesa build, stages `stepministrator.exe` under `Wine/lib/wine/aarch64-windows/`, and stages the native-loader DXMT copies under `DXMT/x64/` outside the signed loader bundles. The wrapper renames riverfog's `wine.app` to `Arknights.app` and duplicates it verbatim as `Arknights Endfield.app`. macOS labels each game process in the Dock with its bundle folder name, so both games show their own Dock label while keeping the Developer ID signature intact. The wrapper also repoints every symlink that named `wine.app`.
 
-## DXMT
+## DXMT, KosmicKrisp, and stepministrator
 
-The release workflow builds DXMT from `lanes.native-arm64.sources.dxmt` at commit <!-- pin:dxmt.commit|code -->`0060b56d03e841f345dd6c261342b43a8cf8ad4a`<!-- /pin --> with `MACOSX_DEPLOYMENT_TARGET=26.5`. It also builds a minimal Wine tree from `lanes.native-arm64.sources.wine` for the import libraries. That build tree is a build dependency and is never shipped. The macOS driver `winemac.so` comes from the external tree. The old external `dxmt-experimental-v1` artifact is not used.
+- **DXMT**: `scripts/lanes/arm64_dxmt.py` builds DXMT from `lanes.native-arm64.sources.dxmt` at commit <!-- pin:dxmt.commit|code -->`0060b56d03e841f345dd6c261342b43a8cf8ad4a`<!-- /pin --> with `MACOSX_DEPLOYMENT_TARGET=26.5`. It also builds a minimal Wine tree from `lanes.native-arm64.sources.wine` for the import libraries. That build tree is a build dependency and is never shipped. The macOS driver `winemac.so` comes from the external tree.
+- **KosmicKrisp (Mesa)**: `scripts/lanes/arm64_mesa.py` builds Mesa from `lanes.native-arm64.sources.mesa` with `patches/kosmickrisp/` in two stages. Stage 1 builds cacheable host `mesa_clc` and `vtn_bindgen2` tools. Stage 2 builds `libvulkan_kosmickrisp.dylib` at `MACOSX_DEPLOYMENT_TARGET=26.5` with zero Homebrew runtime dependencies, rewrites `kosmickrisp_mesa_icd.aarch64.json` to `../../../lib/libvulkan_kosmickrisp.dylib`, and ad-hoc signs the library.
+- **stepministrator**: `scripts/lanes/arm64_stepministrator.py` compiles `helpers/stepministrator/stepministrator.c` with `aarch64-w64-mingw32-clang` as a native AArch64 (`0xAA64`) PE32+ Windows GUI executable and verifies the PE header before staging it in `lib/wine/aarch64-windows/stepministrator.exe`.
 
 ## Entitlements and window chrome
 
-The `Arknights.app` loader, renamed from `wine.app`, is Developer ID signed by team `QNY65H4MK6`, identifier `com.riverfog7.wine`, with `com.apple.developer.cross-architecture-support` and a distribution profile. Adding files outside the bundle does not invalidate that signature. The wrapper keeps the loader byte-identical. The signature covers the bundle contents, not its folder name. Do not re-sign, relink, or replace the loader. Ad-hoc sign only wrapper-added unsigned files; the release workflow signs the locally built `winemetal.so`.
+Both `Arknights.app` and `Arknights Endfield.app`, renamed and copied verbatim from `wine.app`, are Developer ID signed by team `QNY65H4MK6`, identifier `com.riverfog7.wine`, with `com.apple.developer.cross-architecture-support` and a distribution profile. Adding files outside the bundle does not invalidate that signature. The wrapper keeps both loaders byte-identical. The signature covers the bundle contents, not its folder name. Do not re-sign, relink, or replace either loader. Ad-hoc sign only wrapper-added unsigned files; the release workflow signs the locally built `winemetal.so` and `libvulkan_kosmickrisp.dylib`.
 
 | Entitlement                                                | Effect                                                                                                                                                         |
 | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -107,7 +115,9 @@ The reference loader carries `com.apple.developer.cross-architecture-support`; i
 | ------------------------------------------ | ------------------------------------------ |
 | Wine and WineCX                            | LGPL-2.1-or-later                          |
 | FEX                                        | MIT                                        |
+| Mesa (KosmicKrisp)                         | MIT                                        |
 | DXMT at the current pin                    | LGPL-2.1-or-later                          |
+| `stepministrator`                          | MPL-2.0                                    |
 | MetalSharp Wine changes                    | LGPL-2.1-or-later, as stated by its README |
 | MetalSharp build scripts and documentation | AGPL-3.0                                   |
 

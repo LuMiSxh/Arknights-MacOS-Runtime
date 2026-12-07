@@ -66,6 +66,7 @@ def package_runtime(
     validation_report: Path,
     wine: dict[str, Any],
     dxmt: dict[str, Any],
+    mesa: dict[str, Any] | None = None,
     source_commit: str,
 ) -> Path:
     """Write the lane outputs and return the path of the provenance fragment.
@@ -114,6 +115,7 @@ def package_runtime(
         runtime_lock=runtime_lock,
         wine=wine,
         dxmt=dxmt,
+        mesa=mesa,
         runtime_archive=runtime_archive,
         source_archive=source_archive,
         validation=validation,
