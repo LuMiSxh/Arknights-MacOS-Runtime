@@ -19,12 +19,14 @@ Mesa pin: `aef7195d4f0eb45087c1d3c2baa596595efe6d96` (`main`). See
 | 0008   | `0008-kk-isolate-the-Metal-shader-cache-and-mark-its-FDs-c.patch` | Isolate the Metal shader cache and mark its FDs close-on-exec | `LMISXH_AKMOCL_KK_METAL_CACHE`, `LMISXH_AKMOCL_KK_METAL_CACHE_DIR` | isolated  |
 | 0009   | `0009-kk-compile-shaders-with-relaxed-math-mode.patch`            | Compile app shaders with relaxed math mode                    | not applicable                                                     | always on |
 | 0010   | `0010-kk-emit-aligned-non-packed-vectors-for-global-loads-.patch` | Emit aligned non-packed vectors for global loads and stores   | not applicable                                                     | always on |
+| 0011   | `0011-kk-deduplicate-and-compress-serialized-MSL-in-pipeli.patch` | Deduplicate and compress serialized MSL in pipeline cache     | not applicable                                                     | always on |
 
 Patches 0001 to 0003 and 0005 fix the macOS 27 residency faults, frame pacing, and device-loss
 spin. Patch 0004 fixes the GPU hang in Arknights: Endfield. Patch 0006 fixes FSR3 frame generation
 memory ordering. Patches 0007 and 0008 keep shader caches warm across launches. Patch 0009 fixes
 FSR3 frame generation dark-frame flicker. Patch 0010 fixes torn coherent vector queue accesses
-that dropped terrain triangles.
+that dropped terrain triangles. Patch 0011 compacts `VkPipelineCache` blobs so Unity saves
+`vulkan_pso_cache.bin` and warm launches skip the shader warmup screen.
 
 ## 0001 Allocation cap
 
@@ -191,6 +193,23 @@ has 4-component size and alignment. It keeps partial-writemask `store_global` ac
 because AIR lowers partial writes on non-packed device vectors to a non-atomic read-modify-write.
 The patch is always on and has no switch.
 
+## 0011 Compact pipeline cache serialization
+
+Upstream copies non-vertex graphics stage MSL (`FRAGMENT`, `TESS_CTRL`, `TESS_EVAL`, `GEOMETRY`,
+and `gs_main`) onto the vertex shader in `gather_graphics_pipeline_create_info()` while keeping
+and serializing the duplicate uncompressed MSL on each non-vertex stage. On Arknights: Endfield
+(~24.5k shaders), `vkGetPipelineCacheData()` reached 3.23 GiB. Because 3.23 GiB exceeds
+`INT_MAX` (2 GiB), Unity's single-call `fwrite()` failed with `EINVAL` and truncated
+`vulkan_pso_cache.bin` to 4 KiB. On the next launch, `GetPipelineCacheLoadResult()` failed and
+forced a full shader warmup screen.
+
+The patch moves non-vertex graphics stage MSL ownership onto the vertex shader and serializes
+only `kk_shader_info` for non-vertex graphics stages. After Metal pipeline compilation succeeds,
+it compresses stored MSL in place with zlib level 1 (`Z_BEST_SPEED`, linking system `libz`) and
+trims the allocation. `kk_msl_new_library()` inflates compressed MSL into a temporary buffer only
+when creating a `MTLLibrary`, and `kk_deserialize_shader()` validates `stage` and
+`additional_stages_bits`. The patch is always on and has no switch.
+
 ## Investigation log
 
 ### 2026-11-29
@@ -253,6 +272,15 @@ The patch is always on and has no switch.
 5. Patch 0010 emits non-packed vectors for naturally-aligned 2- and 4-component global loads and
    full-writemask stores. Live testing in Arknights: Endfield confirmed the flickering black
    ground triangles are gone.
+6. Disassembling `UnityPlayer.dll` and `GameAssembly.dll` showed that Arknights: Endfield skips
+   the shader warmup screen when `GetPipelineCacheLoadResult()` returns `1`, and that
+   `vulkan_pso_cache.bin` truncated at 4 KiB because `vkGetPipelineCacheData()` returned 3.23 GiB
+   (`> INT_MAX`), failing `fwrite()`. Fresh-process M4 benchmarks showed Apple Metal 4's built-in
+   shader cache already builds 300 warm graphics PSOs in 13.8 ms multi-threaded (faster than
+   `MTL4Archive` at 22.2 ms).
+7. Patch 0011 drops duplicate non-VS MSL and compresses stored MSL in place with zlib level 1.
+   `vulkan_pso_cache.bin` shrank from 3.23 GiB to 935.0 MiB with zero write errors, and live
+   warm launches in Arknights: Endfield skip the shader warmup screen.
 
 ## Apply and build
 

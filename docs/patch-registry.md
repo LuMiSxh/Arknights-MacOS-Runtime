@@ -161,6 +161,16 @@ These patches target Mesa `aef7195d4f0eb45087c1d3c2baa596595efe6d96`. They are n
 - Manual gate: Arknights: Endfield terrain snow renders without flickering black right-triangles
 - Removal: Drop when upstream KosmicKrisp emits aligned non-packed vectors for naturally-aligned `load_global` and `store_global` accesses
 
+- ID: `kk-compact-pipeline-cache`
+- File: `patches/kosmickrisp/0011-kk-deduplicate-and-compress-serialized-MSL-in-pipeli.patch`
+- Source/author: Original runtime change
+- License: MIT (Mesa)
+- Gate: Always on
+- Inactive behavior: Not applicable
+- Automated gate: Clean `git am`; Mesa build; offline Vulkan `VkPipelineCache` round-trip test passes under `MTL_DEBUG_LAYER=1` for compute, graphics, vertex-only, and corrupt/truncated blobs with zero Metal validation errors and byte-exact re-serialization
+- Manual gate: Arknights: Endfield writes `vulkan_pso_cache.bin` without write errors (~935 MiB instead of failing at 3.23 GiB) and skips the shader warmup screen on warm launches
+- Removal: Drop when upstream KosmicKrisp stops duplicating non-VS MSL and compacts serialized pipeline cache blobs
+
 ## ACE
 
 Each ACE patch has one default-on gate, `LMISXH_AKMOCL_<NAME>`: unset or exactly `1` keeps the route on, and any other value keeps Wine's normal route. There is no master switch. Every patch requires hash verification and clean application. All four are Endfield FineWine ports ([provenance](../patches/wine/provenance.md)).

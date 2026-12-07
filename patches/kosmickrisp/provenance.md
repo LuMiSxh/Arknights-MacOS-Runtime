@@ -4,8 +4,8 @@
 
 - Upstream: [Mesa](https://gitlab.freedesktop.org/mesa/mesa), driver `src/kosmickrisp`
 - Mesa commit: `aef7195d4f0eb45087c1d3c2baa596595efe6d96` (`main`, "nv50/ci: update nv96 results")
-- Series head: `9caed37b4f27f52229957ae122be3515216d9699` (`kk-endfield`, 10 patches)
-- Series tree: `19a74b6283961b6b507fab221a009108bd25205d` (`kk-endfield^{tree}`)
+- Series head: `0c24d457aae97509bfba4368381b3c1ed813e6e4` (`kk-endfield`, 11 patches)
+- Series tree: `a2f55bb67d786fc9c780777ec314f7656c808ee7` (`kk-endfield^{tree}`)
 - License: MIT, matching the SPDX headers of the modified files
 
 `runtime.lock.json` does not carry this pin. Its source components are fixed to `wine`,
@@ -19,7 +19,7 @@ only runs there. The installed driver lives outside the runtime lanes.
 Original runtime changes by the runtime maintainers. They are not ported from another
 project. The patches come from the `kk-endfield` branch of a local Mesa clone through
 `git format-patch`. Commits `91916fe1`, `a93b6252`, `562f7e2c`, `9db693fa`, `7d8f438f`,
-`0ece3023`, `0f69ce3c`, `b4079f81`, `bf9cf9ed`, and `9caed37b` sit directly on
+`0ece3023`, `0f69ce3c`, `b4079f81`, `bf9cf9ed`, `9caed37b`, and `0c24d457` sit directly on
 `aef7195d4f0eb45087c1d3c2baa596595efe6d96`. The pruned series drops the superseded
 queue-residency commit patch, the diagnostic event tracer, the layer residency refcount
 fallback, and the GPU hang debugger. The series applies cleanly to the pin and yields
