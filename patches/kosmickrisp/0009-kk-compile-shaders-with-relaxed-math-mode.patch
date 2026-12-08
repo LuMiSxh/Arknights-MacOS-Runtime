@@ -1,7 +1,7 @@
-From bf9cf9ed06eae5fdd1baba6607fd0fe729cee0ee Mon Sep 17 00:00:00 2001
+From 5b4d81b6a90853d195856c37f23ae057c3cc4470 Mon Sep 17 00:00:00 2001
 From: LuMiSxh <76248448+LuMiSxh@users.noreply.github.com>
 Date: Mon, 7 Dec 2026 20:18:03 +0100
-Subject: [PATCH 09/11] kk: compile shaders with relaxed math mode
+Subject: [PATCH 09/17] kk: compile shaders with relaxed math mode
 
 KosmicKrisp compiled compute, vertex, and fragment libraries with MTL_MATH_MODE_FAST, which sets LLVM ninf and nnan across the translation unit. Operations with +/-INFINITY or NAN operands (such as FSR3 frame interpolation's SrgbToLinear multiply by -INFINITY) then folded to LLVM poison, forcing every interpolated pixel onto the dark linear branch and causing alternating dark/grey frames.
 

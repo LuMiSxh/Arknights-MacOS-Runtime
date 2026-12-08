@@ -1,7 +1,7 @@
-From 0c24d457aae97509bfba4368381b3c1ed813e6e4 Mon Sep 17 00:00:00 2001
+From fe2b81a73539ead755eb8d60d2daeb7c11e12d83 Mon Sep 17 00:00:00 2001
 From: LuMiSxh <76248448+LuMiSxh@users.noreply.github.com>
 Date: Mon, 7 Dec 2026 21:20:03 +0100
-Subject: [PATCH 11/11] kk: deduplicate and compress serialized MSL in pipeline
+Subject: [PATCH 11/17] kk: deduplicate and compress serialized MSL in pipeline
  cache
 
 KosmicKrisp copied non-vertex graphics stage MSL (fragment, tessellation, geometry, and gs_main) onto the vertex shader in gather_graphics_pipeline_create_info(), while also retaining and serializing the duplicate uncompressed MSL on each non-vertex stage. On large Vulkan titles such as Arknights: Endfield (~24.5k shaders), vkGetPipelineCacheData() grew to 3.23 GiB, exceeding INT_MAX (2 GiB) so Unity's single-call fwrite() failed with EINVAL and truncated vulkan_pso_cache.bin to 4 KiB, forcing a full shader warmup on every launch.

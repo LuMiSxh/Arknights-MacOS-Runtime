@@ -455,9 +455,9 @@
         },
         {
             "name": "Mesa",
-            "version": "27.0.0-devel-aef7195d",
+            "version": "27.0.0-devel-c47fac21",
             "spdx": "MIT",
-            "source": "https://gitlab.freedesktop.org/mesa/mesa/-/tree/aef7195d4f0eb45087c1d3c2baa596595efe6d96",
+            "source": "https://gitlab.freedesktop.org/mesa/mesa/-/tree/c47fac21994e67d5fce5da4f79627a3088e9a5b2",
             "files": [
                 "runtime/MIT.txt"
             ],

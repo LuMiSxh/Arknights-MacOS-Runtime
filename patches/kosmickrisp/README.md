@@ -3,22 +3,28 @@
 These patches apply to the Mesa KosmicKrisp Vulkan driver (`src/kosmickrisp`). It translates
 Vulkan to Metal for the `native-arm64` runtime lane.
 
-Mesa pin: `aef7195d4f0eb45087c1d3c2baa596595efe6d96` (`main`). See
+Mesa pin: `c47fac21994e67d5fce5da4f79627a3088e9a5b2` (`main`). See
 [provenance.md](provenance.md).
 
-| Number | File                                                              | Purpose                                                       | Gate variable                                                      | Default   |
-| ------ | ----------------------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------ | --------- |
-| 0001   | `0001-kk-keep-the-allocation-cap-on-macOS-27.patch`               | Keep the 95% allocation cap on macOS 27                       | not applicable                                                     | always on |
-| 0002   | `0002-kk-recycle-freed-BOs-in-a-device-cache.patch`               | Reuse and zero freed BOs from a device cache                  | not applicable                                                     | always on |
-| 0003   | `0003-kk-attach-residency-sets-per-command-buffer.patch`          | Attach residency sets to command buffers, never to the queue  | not applicable                                                     | always on |
-| 0004   | `0004-kk-give-workgroup-barriers-device-scope-when-NIR-ask.patch` | Give workgroup barriers device scope when NIR asks for it     | not applicable                                                     | always on |
-| 0005   | `0005-kk-attach-drawable-residency-bound-frame-latency-and.patch` | Attach drawable residency, bound frame latency, fail fast     | `LMISXH_AKMOCL_KK_MAX_FRAME_LATENCY`                               | `2`       |
-| 0006   | `0006-kk-fence-device-memory-around-global-and-image-atomi.patch` | Fence device memory around global and image atomics           | not applicable                                                     | always on |
-| 0007   | `0007-kk-keep-compiled-shaders-in-the-Mesa-disk-cache-acro.patch` | Keep compiled shaders in the Mesa disk cache                  | `MESA_SHADER_CACHE_DISABLE`, `MESA_SHADER_CACHE_DIR`               | cache on  |
-| 0008   | `0008-kk-isolate-the-Metal-shader-cache-and-mark-its-FDs-c.patch` | Isolate the Metal shader cache and mark its FDs close-on-exec | `LMISXH_AKMOCL_KK_METAL_CACHE`, `LMISXH_AKMOCL_KK_METAL_CACHE_DIR` | isolated  |
-| 0009   | `0009-kk-compile-shaders-with-relaxed-math-mode.patch`            | Compile app shaders with relaxed math mode                    | not applicable                                                     | always on |
-| 0010   | `0010-kk-emit-aligned-non-packed-vectors-for-global-loads-.patch` | Emit aligned non-packed vectors for global loads and stores   | not applicable                                                     | always on |
-| 0011   | `0011-kk-deduplicate-and-compress-serialized-MSL-in-pipeli.patch` | Deduplicate and compress serialized MSL in pipeline cache     | not applicable                                                     | always on |
+| Number | File                                                              | Purpose                                                          | Gate variable                                                      | Default   |
+| ------ | ----------------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------ | --------- |
+| 0001   | `0001-kk-keep-the-allocation-cap-on-macOS-27.patch`               | Keep the 95% allocation cap on macOS 27                          | not applicable                                                     | always on |
+| 0002   | `0002-kk-recycle-freed-BOs-in-a-device-cache.patch`               | Reuse and zero freed BOs from a device cache                     | not applicable                                                     | always on |
+| 0003   | `0003-kk-attach-residency-sets-per-command-buffer.patch`          | Attach residency sets to command buffers, never to the queue     | not applicable                                                     | always on |
+| 0004   | `0004-kk-give-workgroup-barriers-device-scope-when-NIR-ask.patch` | Give workgroup barriers device scope when NIR asks for it        | not applicable                                                     | always on |
+| 0005   | `0005-kk-attach-drawable-residency-bound-frame-latency-and.patch` | Attach drawable residency, bound frame latency, fail fast        | `LMISXH_AKMOCL_KK_MAX_FRAME_LATENCY`                               | `2`       |
+| 0006   | `0006-kk-fence-device-memory-around-global-and-image-atomi.patch` | Fence device memory around global and image atomics              | not applicable                                                     | always on |
+| 0007   | `0007-kk-keep-compiled-shaders-in-the-Mesa-disk-cache-acro.patch` | Keep compiled shaders in the Mesa disk cache                     | `MESA_SHADER_CACHE_DISABLE`, `MESA_SHADER_CACHE_DIR`               | cache on  |
+| 0008   | `0008-kk-isolate-the-Metal-shader-cache-and-mark-its-FDs-c.patch` | Isolate the Metal shader cache and mark its FDs close-on-exec    | `LMISXH_AKMOCL_KK_METAL_CACHE`, `LMISXH_AKMOCL_KK_METAL_CACHE_DIR` | isolated  |
+| 0009   | `0009-kk-compile-shaders-with-relaxed-math-mode.patch`            | Compile app shaders with relaxed math mode                       | not applicable                                                     | always on |
+| 0010   | `0010-kk-emit-aligned-non-packed-vectors-for-global-loads-.patch` | Emit aligned non-packed vectors for global loads and stores      | not applicable                                                     | always on |
+| 0011   | `0011-kk-deduplicate-and-compress-serialized-MSL-in-pipeli.patch` | Deduplicate and compress serialized MSL in pipeline cache        | not applicable                                                     | always on |
+| 0012   | `0012-util-make-the-emulated-barrier-return-from-one-seria.patch` | Return from one serial thread in the emulated barrier            | not applicable                                                     | always on |
+| 0013   | `0013-kk-make-a-copy-stage-barrier-also-wait-for-compute-d.patch` | Make a copy-stage barrier also wait for compute dispatches       | not applicable                                                     | always on |
+| 0014   | `0014-kk-release-large-Metal-4-command-allocators-instead-.patch` | Release large Metal 4 command allocators instead of pooling them | not applicable                                                     | always on |
+| 0015   | `0015-kk-declare-MSL-values-where-they-are-defined-not-all.patch` | Declare MSL values where they are defined                        | not applicable                                                     | always on |
+| 0016   | `0016-kk-use-per-lane-atomic-operands-after-subgroup-loops.patch` | Use per-lane atomic operands after subgroup loops                | `MESA_KK_DISABLE_WORKAROUNDS=21`                                   | always on |
+| 0017   | `0017-wsi-metal-make-the-surface-and-its-swapchains-keep-a.patch` | Keep a reference to the `CAMetalLayer` in surface and swapchain  | not applicable                                                     | always on |
 
 Patches 0001 to 0003 and 0005 fix the macOS 27 residency faults, frame pacing, and device-loss
 spin. Patch 0004 fixes the GPU hang in Arknights: Endfield. Patch 0006 fixes FSR3 frame generation
@@ -26,6 +32,12 @@ memory ordering. Patches 0007 and 0008 keep shader caches warm across launches. 
 FSR3 frame generation dark-frame flicker. Patch 0010 fixes torn coherent vector queue accesses
 that dropped terrain triangles. Patch 0011 compacts `VkPipelineCache` blobs so Unity saves
 `vulkan_pso_cache.bin` and warm launches skip the shader warmup screen.
+
+Patches 0012 to 0017 are ports from FineWine and Mach9's Mesa fork. Patch 0012 fixes the
+emulated thread barrier. Patch 0013 fixes a stale-buffer hang in vkd3d-proton's query gather.
+Patch 0014 returns command allocator memory. Patch 0015 shortens compiles of large shaders.
+Patch 0016 works around a Metal compiler fault. Patch 0017 fixes a dangling layer pointer.
+None of them has run in a game yet.
 
 ## 0001 Allocation cap
 
@@ -209,6 +221,98 @@ trims the allocation. `kk_msl_new_library()` inflates compressed MSL into a temp
 when creating a `MTLLibrary`, and `kk_deserialize_shader()` validates `stage` and
 `additional_stages_bits`. The patch is always on and has no switch.
 
+## 0012 Serial thread barrier
+
+macOS has no `pthread_barrier`. Mesa's emulated `util_barrier` returned true from every thread
+and let a thread enter the next wait while others still left the previous one. The patch
+returns true only from the thread that completed the barrier, as `pthread_barrier_wait` does
+with `PTHREAD_BARRIER_SERIAL_THREAD`. It keeps new waiters out until all threads have left.
+
+Origin: Mach9's Mesa fork (`athei/mesa`, branch `macos-patched`), commit `0349fadc59b9`
+"util: Make the emulated barrier return to one serial thread". It carried the change through
+FineWine patch `0012`.
+
+## 0013 Copy-stage barrier waits for dispatches
+
+KosmicKrisp runs `vkCmdUpdateBuffer` and `vkCmdFillBuffer` as compute dispatches. The stage map
+turned `VK_PIPELINE_STAGE_2_COPY_BIT` into the blit stage only. vkd3d-proton uploads its query
+gather map with `vkCmdUpdateBuffer` and orders it against the gather shader with a copy to
+compute barrier. Both dispatches then shared one compute encoder with no barrier between them,
+and `cs_resolve_query` could read a stale map. A stale map can form a cycle, so the dispatch
+never ends and the GPU times out.
+
+The patch maps `COPY_BIT` to the blit and dispatch stages, as `ALL_TRANSFER` and `CLEAR`
+already do. The cost is one extra dispatch barrier where an application orders copy work.
+
+Origin: FineWine patch `0030`, found on Control Resonant. FineWine had not confirmed it in the
+game when it wrote the patch.
+
+## 0014 Release large command allocators
+
+A Metal 4 command allocator keeps the high-water size of its command heaps, and `reset` does not
+return memory. KosmicKrisp pooled allocators per command pool and released them only when the
+pool died or was reset with `RELEASE_RESOURCES`. It also returned an allocator to the pool at the
+end of recording, so other command buffers shared it while the first was still pending.
+
+A command buffer now keeps its allocator until it is reset or freed. Vulkan forbids both while
+the buffer is pending, so the allocator can then be reset or released safely. The pool keeps
+allocators up to 64 MB. Bigger ones stay pooled until they are 10 s old. They are then released
+when they come back, or when a sweep finds them idle. The sweep runs at most once per second
+and only when an allocator comes back. A pool holds at most 32 allocators. `vkTrimCommandPool`
+also releases pooled allocators and Metal command buffers. The limits are constants in
+`kk_cmd_pool.h`. The patch has no switch.
+
+Origin: FineWine patch `0032`. Upstream measured it on an Apple M3 with a native test under
+`MTL_DEBUG_LAYER=1`. Control Resonant held 17 GB of `IOAccelerator` memory in about 385,000
+regions after its frames. The patch drops FineWine's `FW_KK_ALLOCATOR_*` switches and logging.
+
+## 0015 MSL values declared at their definition
+
+`nir_to_msl` declared every SSA value at the top of the entry point. A large D3D12 fragment
+shader with 6.3 MB of MSL then had 55,000 locals in one function, and Metal's compiler spent
+most of its time on them. The patch declares a value where it is defined when every use sits
+inside the control flow node (loop, if, or function) of its block. Other values, texture handles,
+and values without an MSL type keep the declaration at the top. A value whose ALU instruction
+gets a `math_mode` pragma is declared just before that scope. This works with patch 0009 as is.
+
+Origin: FineWine patch `0041`. FineWine measured `newLibraryWithSource` on that shader at 22 s
+before and 12 s after, with about 10% less MSL. The Meson build does not compile MSL, so the
+generated shaders are untested here.
+
+## 0016 Per-lane atomic operands after subgroup loops
+
+`KK_WORKAROUND_21` covers two Metal compiler faults around loops with subgroup operations.
+
+1. When lanes leave such a loop in different iterations, an atomic whose value is the loop
+   counter is combined as if every lane had the same value. Atomic add gave 262144 instead of
+   759691 in a pure Metal test. The new NIR pass `msl_nir_subgroup_loops.c` passes the value
+   through `simd_shuffle(value, own lane)`. It only touches compute and fragment shaders, from
+   the start of the outermost such loop onwards, and only divergent values or values computed
+   in a loop.
+2. A subgroup operation in a branch that ends in a `break` runs after the loop for every lane.
+   Such breaks now get the always-true condition of `KK_WORKAROUND_9` in every shader, but only
+   when the branches between the break and its loop hold a subgroup operation.
+
+`MESA_KK_DISABLE_WORKAROUNDS=21` turns both parts off.
+
+Origin: FineWine patch `0027`. FineWine's own tests fail without the pass and pass with it. It
+did not check Control Resonant, other Apple GPUs, or the Vulkan CTS. The patch drops the
+`FW_KK_ATOMIC_WA` switch. FineWine's version had an exception for the lock loops of its own
+64-bit atomic lowering. This series has no such lowering, so the exception is gone.
+
+## 0017 Layer reference in surface and swapchain
+
+`vkCreateMetalSurfaceEXT` stored the `CAMetalLayer` pointer without retaining it, and
+swapchains used it through the surface. Wine releases its views and layers when a window goes
+away. The surface and its swapchains then held a dangling pointer, and destroy, acquire, and
+present messaged it. The surface and each swapchain now retain the layer. A swapchain whose
+images fail to create also removes the layer residency set from the queue again. KosmicKrisp
+does not set `get_mtl4_command_queue`, so that path stays unused here.
+
+Origin: Mach9's Mesa fork, commit `4bf713941b3c` "wsi/metal: Keep a reference to the
+CAMetalLayer of a surface", through FineWine patch `0014`. The patch keeps the present path of
+patch 0005, which compares the layer size with the swapchain extent.
+
 ## Investigation log
 
 ### 2026-11-29
@@ -281,6 +385,26 @@ when creating a `MTLLibrary`, and `kk_deserialize_shader()` validates `stage` an
    `vulkan_pso_cache.bin` shrank from 3.23 GiB to 935.0 MiB with zero write errors, and live
    warm launches in Arknights: Endfield skip the shader warmup screen.
 
+### 2026-12-08
+
+1. The Mesa pin moved from `aef7195d` to `c47fac21994e` (`main`, 2026-12-08). Of the commits
+   since `aef7195d`, only `a3828c34` "drop support for VK_KHR_portability_subset" touches
+   `src/kosmickrisp`, `src/vulkan/wsi`, or `src/util`. The 11 patches applied by cherry-pick
+   with no conflicts, and none of them is superseded.
+2. Patches 0012 to 0017 are new. They come from the FineWine repository
+   (`stoicswe/Endfield_FineWine`, commit `59b13b0`) and, for 0012 and 0017, from Mach9's Mesa
+   fork. FineWine's series assumes its own transform feedback, device generated commands, and
+   diagnostics, so each port keeps only the change. The FineWine switches and log lines are gone.
+3. Two FineWine patches are not ported. Patch `0015` (presents the compositor holds are not
+   waited on) rests on FineWine patch `0013`, a FIFO pacing change with its own refresh rate query
+   on the main thread and an unshown-present counter. About 85 lines of `0015` use them, so it
+   cannot stand alone. FineWine patch `0016` (layer residency set per blit) contradicts patch
+   0005. The layer residency set stays out of use, because Core Animation changes it in flight
+   and that faulted the macOS 27 kernel.
+4. The series builds. The Meson build does not compile MSL or run the GPU.
+5. A live run in Arknights: Endfield with the full series reached gameplay after a cold shader
+   compile. The second launch compiled no shaders.
+
 ## Apply and build
 
 `scripts/lanes/arm64_mesa.py` builds a portable `libvulkan_kosmickrisp.dylib` in two stages:
@@ -298,7 +422,7 @@ relocatable path `../../../lib/libvulkan_kosmickrisp.dylib` and ad-hoc signs the
 
 ## Integration status
 
-`runtime.lock.json` pins `lanes.native-arm64.sources.mesa` and all eleven patches in
+`runtime.lock.json` pins `lanes.native-arm64.sources.mesa` and all seventeen patches in
 `patches/kosmickrisp/`. Run `just prepare native-arm64 --component mesa` to verify that the
 series applies cleanly. The `native-arm64` lane builds and bundles the patched driver in
 `Runtime/lib/libvulkan_kosmickrisp.dylib`. See [provenance.md](provenance.md).

@@ -103,8 +103,8 @@
         },
         "mesa": {
           "repository": "https://gitlab.freedesktop.org/mesa/mesa.git",
-          "commit": "aef7195d4f0eb45087c1d3c2baa596595efe6d96",
-          "version": "27.0.0-devel-aef7195d"
+          "commit": "c47fac21994e67d5fce5da4f79627a3088e9a5b2",
+          "version": "27.0.0-devel-c47fac21"
         }
       },
       "artifact": {
@@ -477,7 +477,7 @@
       "files": {
         "native-arm64": {
           "path": "patches/kosmickrisp/0001-kk-keep-the-allocation-cap-on-macOS-27.patch",
-          "sha256": "79997e3a5e605e20cd7c5654e1a9476bb487f944a0641d16b112bec2c8238328"
+          "sha256": "57a8799b840a16773592ae8015d2cdb85727ba93036f62b9b004592d1b1d2f49"
         }
       }
     },
@@ -490,7 +490,7 @@
       "files": {
         "native-arm64": {
           "path": "patches/kosmickrisp/0002-kk-recycle-freed-BOs-in-a-device-cache.patch",
-          "sha256": "d77551b25c0a27c7b9eb76d10be84a3351e5ec0106c6025f5f3e85ab05003a25"
+          "sha256": "82b7b5a40118c0f860ac16421e0edc0b33cf8ec0fc26edc3e3d827dce4d66b76"
         }
       }
     },
@@ -503,7 +503,7 @@
       "files": {
         "native-arm64": {
           "path": "patches/kosmickrisp/0003-kk-attach-residency-sets-per-command-buffer.patch",
-          "sha256": "e822444b2aa47ed9ce5622c8029eeb1952164028d326c190ffd49443f5a21e4c"
+          "sha256": "63ecd55ad82aaceaf81230d17fb8a4a765f45f808e307371876f2184b329f416"
         }
       }
     },
@@ -516,7 +516,7 @@
       "files": {
         "native-arm64": {
           "path": "patches/kosmickrisp/0004-kk-give-workgroup-barriers-device-scope-when-NIR-ask.patch",
-          "sha256": "18969edd1371d7704074e7e73fad0db31cdb17b5220d551e8fe1000650e53557"
+          "sha256": "2f999df1e3bc8c5f97e2eeab8308c20a180dff4529cbc084267869a04c329970"
         }
       }
     },
@@ -529,7 +529,7 @@
       "files": {
         "native-arm64": {
           "path": "patches/kosmickrisp/0005-kk-attach-drawable-residency-bound-frame-latency-and.patch",
-          "sha256": "b52d7af4b50da9c81d4e057b1ba52b6305aa8bbd27b9088a4fffbfa4a777d581"
+          "sha256": "7b431ec7735780c44cdda5fee1e9ed550051cc8feafc28ddd87c82e31ec50c33"
         }
       }
     },
@@ -542,7 +542,7 @@
       "files": {
         "native-arm64": {
           "path": "patches/kosmickrisp/0006-kk-fence-device-memory-around-global-and-image-atomi.patch",
-          "sha256": "6d205165afc03141b443da15cc06d5c197e319d5c70b102d08a405f876c32813"
+          "sha256": "3b093b70a272337103454ccb9b33082455374b77be87b853d3d5cd95e317fe7f"
         }
       }
     },
@@ -555,7 +555,7 @@
       "files": {
         "native-arm64": {
           "path": "patches/kosmickrisp/0007-kk-keep-compiled-shaders-in-the-Mesa-disk-cache-acro.patch",
-          "sha256": "bc4f24e0ccced88365b17e5946ae7c5c2f82b391447b3898cb25e4b9a3046154"
+          "sha256": "b16b5724c55cdf1b55fc6bf5f4a0134166e046341e622f252ad7082f89912ef6"
         }
       }
     },
@@ -568,7 +568,7 @@
       "files": {
         "native-arm64": {
           "path": "patches/kosmickrisp/0008-kk-isolate-the-Metal-shader-cache-and-mark-its-FDs-c.patch",
-          "sha256": "93c371ae4194a2323a2ef4dc803cbc9ca620986c2beb83873037922f27ac9d9f"
+          "sha256": "91a1f4fd612efcd4ac5f170df2ff26699adf3f40eda230178373fe71a9ec662e"
         }
       }
     },
@@ -581,7 +581,7 @@
       "files": {
         "native-arm64": {
           "path": "patches/kosmickrisp/0009-kk-compile-shaders-with-relaxed-math-mode.patch",
-          "sha256": "22335f8d9694cca20830c4d590516993fa6a91d5b0022d91e1e72a130c95b9d4"
+          "sha256": "6f12fce06eb21bde1fefea0e7c8351afcb3f374fdb6c88c1b5ab7363f1d9adf6"
         }
       }
     },
@@ -594,7 +594,7 @@
       "files": {
         "native-arm64": {
           "path": "patches/kosmickrisp/0010-kk-emit-aligned-non-packed-vectors-for-global-loads-.patch",
-          "sha256": "ec0ad584cad7476a3e76ea7557cfd885dc2bb6d7e9e0ec6ed667a4d3c2b51332"
+          "sha256": "1676f4982ecfb66cdc2e4f72e3fd207f3da8f0130b51fe1138556b80f0b2d955"
         }
       }
     },
@@ -607,7 +607,85 @@
       "files": {
         "native-arm64": {
           "path": "patches/kosmickrisp/0011-kk-deduplicate-and-compress-serialized-MSL-in-pipeli.patch",
-          "sha256": "6f0c52bd021e7c2f4c1b66bc4c7c5ac55ccc35b4357108b9466a44a6dc60eba9"
+          "sha256": "c2bb3ad84833ef8db11d8105075f907a618531d4354745b7b888e8299b6e29d6"
+        }
+      }
+    },
+    {
+      "number": 12,
+      "id": "util-serial-thread-barrier",
+      "component": "mesa",
+      "gate": null,
+      "default": true,
+      "files": {
+        "native-arm64": {
+          "path": "patches/kosmickrisp/0012-util-make-the-emulated-barrier-return-from-one-seria.patch",
+          "sha256": "da46825b6ad1d65a0e5000e37446d6d3d5c55df2cb3f5228257a5ae20fb2fc8c"
+        }
+      }
+    },
+    {
+      "number": 13,
+      "id": "kk-copy-barrier-waits-for-dispatch",
+      "component": "mesa",
+      "gate": null,
+      "default": true,
+      "files": {
+        "native-arm64": {
+          "path": "patches/kosmickrisp/0013-kk-make-a-copy-stage-barrier-also-wait-for-compute-d.patch",
+          "sha256": "50f64918b883ce4c22d4f67dffac741a7a060b6c8b7596f0bf48fb10a39cf0ec"
+        }
+      }
+    },
+    {
+      "number": 14,
+      "id": "kk-release-large-command-allocators",
+      "component": "mesa",
+      "gate": null,
+      "default": true,
+      "files": {
+        "native-arm64": {
+          "path": "patches/kosmickrisp/0014-kk-release-large-Metal-4-command-allocators-instead-.patch",
+          "sha256": "657afbc3d458906f411e16f3779d83d4ce14d8baeba88f91dac4bd9305c237bb"
+        }
+      }
+    },
+    {
+      "number": 15,
+      "id": "kk-msl-declare-at-definition",
+      "component": "mesa",
+      "gate": null,
+      "default": true,
+      "files": {
+        "native-arm64": {
+          "path": "patches/kosmickrisp/0015-kk-declare-MSL-values-where-they-are-defined-not-all.patch",
+          "sha256": "c41b49b83cabd36292d45a5e50d05d100ded8db0511c5a68b088d9f333ea1736"
+        }
+      }
+    },
+    {
+      "number": 16,
+      "id": "kk-lane-atomics-after-subgroup-loops",
+      "component": "mesa",
+      "gate": null,
+      "default": true,
+      "files": {
+        "native-arm64": {
+          "path": "patches/kosmickrisp/0016-kk-use-per-lane-atomic-operands-after-subgroup-loops.patch",
+          "sha256": "f1b9395884bdcc50bbc1bd0265be8c46bae86b9d445395ecc2f337799a65a8f3"
+        }
+      }
+    },
+    {
+      "number": 17,
+      "id": "wsi-metal-layer-retained",
+      "component": "mesa",
+      "gate": null,
+      "default": true,
+      "files": {
+        "native-arm64": {
+          "path": "patches/kosmickrisp/0017-wsi-metal-make-the-surface-and-its-swapchains-keep-a.patch",
+          "sha256": "1aa00eb419d9bbfadcb9f60e5f54fb70f95fe24a57a8a6ea08b2f01a7fc780b7"
         }
       }
     }

@@ -1,0 +1,343 @@
+From 84ecbd41f2c313f6c85959d9b661f559ac82c18c Mon Sep 17 00:00:00 2001
+From: LuMiSxh <76248448+LuMiSxh@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 14:50:36 +0100
+Subject: [PATCH 14/17] kk: release large Metal 4 command allocators instead of
+ pooling them forever
+
+A Metal 4 command allocator keeps the high-water size of its command heaps for as long as it lives, and reset does not give memory back. KosmicKrisp pooled allocators per command pool and never released them before the pool was destroyed or reset with RELEASE_RESOURCES. It also returned a command buffer's allocator to the pool when recording ended, so the pool's other command buffers shared it while the first one was still pending. Control Resonant records about 3.4 million mostly empty generated draws per frame in the world, and the allocators that recorded those frames kept their memory after the player left: 21 GB footprint at the main menu, 17 GB of it IOAccelerator (graphics) in about 385,000 regions of 32 and 48 KB.
+
+A command buffer now keeps its allocator until it is reset or freed. Vulkan allows neither while the buffer is pending, so only then is the allocator returned and it can be reset or released safely. Allocators up to 64 MB are pooled as before. Bigger ones are pooled until they are 10 s old, then released when they come back or when a sweep (at most once a second, when an allocator comes back to that pool) finds them idle in the pool. Memory taken by huge frames goes back within seconds after they stop, while frames that stay huge grow a new allocator once per 10 s instead of every frame. At most 32 allocators are pooled per command pool. vkTrimCommandPool also releases the pooled allocators and Metal command buffers. The bridge gains mtl_command_allocator_allocated_size (MTL4CommandAllocator.allocatedSize).
+
+Origin: FineWine (github.com/stoicswe/Endfield_FineWine, commit 59b13b0), patches/kosmickrisp/0032-kk-command-allocators-above-a-size-are-released-not-pooled.patch, FineWine's own fix. Adapted: the FW_KK_ALLOCATOR_KEEP_MB, FW_KK_ALLOCATOR_BIG_S and FW_KK_ALLOCATOR_LOG switches and their log lines are dropped, and the limits are constants. Upstream measured it on an M3 with a native test and under MTL_DEBUG_LAYER=1; it was not checked in the game. MIT licence, as Mesa.
+---
+ src/kosmickrisp/bridge/mtl_command_buffer.h   |  3 +
+ src/kosmickrisp/bridge/mtl_command_buffer.m   |  9 ++
+ .../bridge/stubs/mtl_command_buffer.c         |  6 ++
+ src/kosmickrisp/vulkan/kk_cmd_buffer.c        | 24 ++++-
+ src/kosmickrisp/vulkan/kk_cmd_pool.c          | 95 ++++++++++++++++++-
+ src/kosmickrisp/vulkan/kk_cmd_pool.h          | 22 +++++
+ 6 files changed, 152 insertions(+), 7 deletions(-)
+
+diff --git a/src/kosmickrisp/bridge/mtl_command_buffer.h b/src/kosmickrisp/bridge/mtl_command_buffer.h
+index 2784049a..ebcea357 100644
+--- a/src/kosmickrisp/bridge/mtl_command_buffer.h
++++ b/src/kosmickrisp/bridge/mtl_command_buffer.h
+@@ -12,6 +12,9 @@
+ #include <stdint.h>
+ 
+ void mtl_command_allocator_reset(mtl_command_allocator *allocator);
++/* Bytes the allocator's command heaps hold (they keep their
++ * high-water size across resets). */
++uint64_t mtl_command_allocator_allocated_size(mtl_command_allocator *allocator);
+ 
+ void mtl_begin_command_buffer(mtl_command_buffer *command_buffer,
+                               mtl_command_allocator *allocator);
+diff --git a/src/kosmickrisp/bridge/mtl_command_buffer.m b/src/kosmickrisp/bridge/mtl_command_buffer.m
+index 02f8efbc..d606ed92 100644
+--- a/src/kosmickrisp/bridge/mtl_command_buffer.m
++++ b/src/kosmickrisp/bridge/mtl_command_buffer.m
+@@ -20,6 +20,15 @@
+    }
+ }
+ 
++uint64_t
++mtl_command_allocator_allocated_size(mtl_command_allocator *allocator)
++{
++   @autoreleasepool {
++      id<MTL4CommandAllocator> alloc = (id<MTL4CommandAllocator>)allocator;
++      return [alloc allocatedSize];
++   }
++}
++
+ void
+ mtl_begin_command_buffer(mtl_command_buffer *command_buffer,
+                          mtl_command_allocator *allocator)
+diff --git a/src/kosmickrisp/bridge/stubs/mtl_command_buffer.c b/src/kosmickrisp/bridge/stubs/mtl_command_buffer.c
+index 3085a52d..52e4893c 100644
+--- a/src/kosmickrisp/bridge/stubs/mtl_command_buffer.c
++++ b/src/kosmickrisp/bridge/stubs/mtl_command_buffer.c
+@@ -11,6 +11,12 @@ mtl_command_allocator_reset(mtl_command_allocator *allocator)
+ {
+ }
+ 
++uint64_t
++mtl_command_allocator_allocated_size(mtl_command_allocator *allocator)
++{
++   return 0u;
++}
++
+ void
+ mtl_begin_command_buffer(mtl_command_buffer *command_buffer,
+                          mtl_command_allocator *allocator)
+diff --git a/src/kosmickrisp/vulkan/kk_cmd_buffer.c b/src/kosmickrisp/vulkan/kk_cmd_buffer.c
+index f371c345..7865abf1 100644
+--- a/src/kosmickrisp/vulkan/kk_cmd_buffer.c
++++ b/src/kosmickrisp/vulkan/kk_cmd_buffer.c
+@@ -94,7 +94,22 @@ kk_cmd_use_drawable_residency(struct kk_device *dev, struct kk_cmd_buffer *cmd)
+                                         cmd->drawable_residency);
+ }
+ 
+-/* Ends Metal command buffer recording and returns allocator to pool for reuse */
++/* The command buffer keeps its Metal allocator until it is reset or freed,
++ * when the GPU is done with what it recorded (Vulkan does not allow either
++ * while it is pending). Only then may the allocator be reset or released.
++ * Returning it at the end of recording would let other command buffers of the
++ * pool share it while this one is still pending. */
++static void
++kk_cmd_return_allocator(struct kk_cmd_buffer *cmd)
++{
++   if (cmd->metal.allocator == NULL)
++      return;
++
++   kk_cmd_pool_return_allocator(kk_cmd_buffer_pool(cmd), cmd->metal.allocator);
++   cmd->metal.allocator = NULL;
++}
++
++/* Ends Metal command buffer recording */
+ static void
+ end_recording(struct kk_cmd_buffer *cmd)
+ {
+@@ -144,8 +159,6 @@ end_recording(struct kk_cmd_buffer *cmd)
+    }
+    kk_cmd_use_drawable_residency(dev, cmd);
+    mtl_end_command_buffer(cmd->metal.cmd_buf);
+-   kk_cmd_pool_return_allocator(kk_cmd_buffer_pool(cmd), cmd->metal.allocator);
+-   cmd->metal.allocator = NULL;
+ }
+ 
+ static void
+@@ -163,6 +176,7 @@ kk_destroy_cmd_buffer(struct vk_command_buffer *vk_cmd_buffer)
+ 
+    /* Ensure closed command buffer for safe returns to pool */
+    end_recording(cmd);
++   kk_cmd_return_allocator(cmd);
+    if (cmd->metal.cmd_buf)
+       kk_cmd_pool_return_cmd_buf(pool, cmd->metal.cmd_buf);
+    cmd->metal.cmd_buf = NULL;
+@@ -243,6 +257,7 @@ kk_reset_cmd_buffer_internal(struct kk_cmd_buffer *cmd)
+ 
+    /* Ensure closed command buffer so we can start it again */
+    end_recording(cmd);
++   kk_cmd_return_allocator(cmd);
+    kk_cmd_release_resources(dev, cmd);
+ 
+    cmd->uploader.bo = NULL;
+@@ -302,7 +317,8 @@ kk_BeginCommandBuffer(VkCommandBuffer commandBuffer,
+       pBeginInfo->flags & VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+ 
+    /* vk_command_buffer_begin will reset the command buffer meaning the
+-    * allocator may be returned to the pool. Request a new one. */
++    * allocator may be returned to the pool. Request a new one. The command
++    * buffer keeps it until it is reset or freed. */
+    if (cmd->metal.allocator == NULL) {
+       cmd->metal.allocator = kk_cmd_pool_get_allocator(pool);
+ 
+diff --git a/src/kosmickrisp/vulkan/kk_cmd_pool.c b/src/kosmickrisp/vulkan/kk_cmd_pool.c
+index e2c2fc81..52a1f3f3 100644
+--- a/src/kosmickrisp/vulkan/kk_cmd_pool.c
++++ b/src/kosmickrisp/vulkan/kk_cmd_pool.c
+@@ -12,6 +12,9 @@
+ #include "kk_physical_device.h"
+ 
+ #include "kosmickrisp/bridge/mtl_bridge.h"
++#include "kosmickrisp/bridge/mtl_command_buffer.h"
++
++#include "util/os_time.h"
+ 
+ #include "vk_common_entrypoints.h"
+ 
+@@ -85,6 +88,31 @@ kk_cmd_pool_free_bo_list(struct kk_cmd_pool *pool, struct list_head *bos)
+    }
+ }
+ 
++static int64_t
++kk_cmd_pool_allocator_age_ns(struct kk_cmd_pool *pool,
++                             mtl_command_allocator *allocator, int64_t now_ns)
++{
++   struct hash_entry *entry =
++      _mesa_hash_table_search(pool->metal.allocator_birth, allocator);
++   return entry ? now_ns - (int64_t)(uintptr_t)entry->data : 0;
++}
++
++static void
++kk_cmd_pool_release_allocator(struct kk_cmd_pool *pool,
++                              mtl_command_allocator *allocator)
++{
++   _mesa_hash_table_remove_key(pool->metal.allocator_birth, allocator);
++   mtl_release(allocator);
++}
++
++/* An allocator above the keep size that is old enough is not kept. */
++static bool
++kk_cmd_pool_allocator_expired(uint64_t size_B, int64_t age_ns)
++{
++   return size_B > KK_CMD_POOL_ALLOCATOR_KEEP_B &&
++          age_ns >= KK_CMD_POOL_ALLOCATOR_BIG_NS;
++}
++
+ mtl_command_allocator *
+ kk_cmd_pool_get_allocator(struct kk_cmd_pool *pool)
+ {
+@@ -94,14 +122,64 @@ kk_cmd_pool_get_allocator(struct kk_cmd_pool *pool)
+                                mtl_command_allocator *);
+ 
+    struct kk_device *dev = kk_cmd_pool_device(pool);
+-   return mtl_new_command_allocator(dev->mtl_handle);
++   mtl_command_allocator *allocator =
++      mtl_new_command_allocator(dev->mtl_handle);
++   if (allocator != NULL)
++      _mesa_hash_table_insert(pool->metal.allocator_birth, allocator,
++                              (void *)(uintptr_t)os_time_get_nano());
++   return allocator;
++}
++
++/* Releases pooled allocators that are big and old. Pooled ones are idle, so
++ * this is what frees memory a pool no longer records with. At most once a
++ * second. */
++static void
++kk_cmd_pool_sweep_allocators(struct kk_cmd_pool *pool, int64_t now_ns)
++{
++   if (now_ns - pool->metal.last_sweep_ns < 1000000000ll)
++      return;
++   pool->metal.last_sweep_ns = now_ns;
++
++   unsigned count = util_dynarray_num_elements(&pool->metal.free_allocators,
++                                               mtl_command_allocator *);
++   mtl_command_allocator **list = util_dynarray_begin(
++      &pool->metal.free_allocators);
++   unsigned kept = 0u;
++   for (unsigned i = 0u; i < count; i++) {
++      const uint64_t size_B = mtl_command_allocator_allocated_size(list[i]);
++      const int64_t age_ns =
++         kk_cmd_pool_allocator_age_ns(pool, list[i], now_ns);
++      if (kk_cmd_pool_allocator_expired(size_B, age_ns)) {
++         kk_cmd_pool_release_allocator(pool, list[i]);
++      } else {
++         list[kept++] = list[i];
++      }
++   }
++   pool->metal.free_allocators.size = kept * sizeof(mtl_command_allocator *);
+ }
+ 
+ void
+ kk_cmd_pool_return_allocator(struct kk_cmd_pool *pool,
+                              mtl_command_allocator *allocator)
+ {
+-   util_dynarray_append(&pool->metal.free_allocators, allocator);
++   const int64_t now_ns = os_time_get_nano();
++   const uint64_t size_B = mtl_command_allocator_allocated_size(allocator);
++   const int64_t age_ns = kk_cmd_pool_allocator_age_ns(pool, allocator, now_ns);
++   const unsigned pooled = util_dynarray_num_elements(
++      &pool->metal.free_allocators, mtl_command_allocator *);
++   const bool expired = kk_cmd_pool_allocator_expired(size_B, age_ns);
++   const bool keep = !expired && pooled < KK_CMD_POOL_ALLOCATOR_MAX;
++
++   if (keep) {
++      /* Every command buffer recorded with it is complete, so its heaps can
++       * be reused from the start. */
++      mtl_command_allocator_reset(allocator);
++      util_dynarray_append(&pool->metal.free_allocators, allocator);
++   } else {
++      kk_cmd_pool_release_allocator(pool, allocator);
++   }
++
++   kk_cmd_pool_sweep_allocators(pool, now_ns);
+ }
+ 
+ mtl_command_buffer *
+@@ -146,6 +224,13 @@ kk_CreateCommandPool(VkDevice _device,
+ 
+    pool->metal.free_allocators = UTIL_DYNARRAY_INIT;
+    pool->metal.free_cmd_bufs = UTIL_DYNARRAY_INIT;
++   pool->metal.allocator_birth = _mesa_pointer_hash_table_create(NULL);
++   pool->metal.last_sweep_ns = 0;
++   if (pool->metal.allocator_birth == NULL) {
++      vk_command_pool_finish(&pool->vk);
++      vk_free2(&device->vk.alloc, pAllocator, pool);
++      return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
++   }
+ 
+    list_inithead(&pool->free_bos);
+ 
+@@ -159,7 +244,7 @@ kk_cmd_pool_release_mtl_objects(struct kk_cmd_pool *pool)
+ {
+    util_dynarray_foreach(&pool->metal.free_allocators, mtl_command_allocator *,
+                          allocator) {
+-      mtl_release(*allocator);
++      kk_cmd_pool_release_allocator(pool, *allocator);
+    }
+    util_dynarray_clear(&pool->metal.free_allocators);
+ 
+@@ -185,6 +270,7 @@ kk_DestroyCommandPool(VkDevice _device, VkCommandPool commandPool,
+    kk_cmd_pool_release_mtl_objects(pool);
+    util_dynarray_fini(&pool->metal.free_allocators);
+    util_dynarray_fini(&pool->metal.free_cmd_bufs);
++   _mesa_hash_table_destroy(pool->metal.allocator_birth, NULL);
+    vk_free2(&device->vk.alloc, pAllocator, pool);
+ }
+ 
+@@ -213,6 +299,9 @@ kk_TrimCommandPool(VkDevice device, VkCommandPool commandPool,
+ 
+    vk_command_pool_trim(&pool->vk, flags);
+    kk_cmd_pool_destroy_bos(pool);
++   /* The pooled Metal allocators and command buffers are not in use
++    * by any command buffer, release them too. */
++   kk_cmd_pool_release_mtl_objects(pool);
+ }
+ 
+ void
+diff --git a/src/kosmickrisp/vulkan/kk_cmd_pool.h b/src/kosmickrisp/vulkan/kk_cmd_pool.h
+index 479e70e0..5e8eb99e 100644
+--- a/src/kosmickrisp/vulkan/kk_cmd_pool.h
++++ b/src/kosmickrisp/vulkan/kk_cmd_pool.h
+@@ -12,11 +12,27 @@
+ 
+ #include "vk_command_pool.h"
+ 
++#include "util/hash_table.h"
+ #include "util/u_dynarray.h"
+ 
+ #define KK_CMD_BO_SIZE     (1024 * 128)
+ #define KK_CMD_POOL_BO_MAX 32
+ 
++/* A Metal command allocator keeps the high-water size of its command heaps
++ * across resets. One that recorded a huge command buffer (millions of draws)
++ * would keep that memory for as long as its pool lives. Allocators up to
++ * KK_CMD_POOL_ALLOCATOR_KEEP_B are pooled as before. Bigger ones are pooled
++ * only until they are KK_CMD_POOL_ALLOCATOR_BIG_NS old, then released when
++ * they come back (or found idle in the pool). A fresh allocator grows again
++ * only as far as the work recorded with it needs, so memory taken by huge
++ * frames is given back a few seconds after they stop, while frames that stay
++ * huge pay for growing a new allocator only once per that period (releasing
++ * them every time costs about 0.17 ms per MB on an M3). At most
++ * KK_CMD_POOL_ALLOCATOR_MAX allocators are pooled. */
++#define KK_CMD_POOL_ALLOCATOR_KEEP_B  (64ull << 20)
++#define KK_CMD_POOL_ALLOCATOR_BIG_NS  (10ll * 1000000000ll)
++#define KK_CMD_POOL_ALLOCATOR_MAX     32
++
+ /* Recyclable command buffer BO, used for both push buffers and upload */
+ struct kk_cmd_bo {
+    struct kk_bo *bo;
+@@ -35,6 +51,10 @@ struct kk_cmd_pool {
+    struct {
+       struct util_dynarray free_allocators;
+       struct util_dynarray free_cmd_bufs;
++      /* Creation time (os_time_get_nano) of every allocator this pool made
++       * and has not released, by allocator. */
++      struct hash_table *allocator_birth;
++      int64_t last_sweep_ns;
+    } metal;
+ };
+ 
+@@ -53,6 +73,8 @@ VkResult kk_cmd_pool_alloc_bo(struct kk_cmd_pool *pool,
+ void kk_cmd_pool_free_bo_list(struct kk_cmd_pool *pool, struct list_head *bos);
+ 
+ mtl_command_allocator *kk_cmd_pool_get_allocator(struct kk_cmd_pool *pool);
++/* The GPU must be done with every command buffer recorded with the allocator
++ * (the command buffer that owned it is being reset or freed). */
+ void kk_cmd_pool_return_allocator(struct kk_cmd_pool *pool,
+                                   mtl_command_allocator *allocator);
+ mtl_command_buffer *kk_cmd_pool_get_cmd_buf(struct kk_cmd_pool *pool);
+-- 
+2.54.0 (Apple Git-157)
+

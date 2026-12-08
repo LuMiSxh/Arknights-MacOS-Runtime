@@ -3,33 +3,39 @@
 ## Source pin
 
 - Upstream: [Mesa](https://gitlab.freedesktop.org/mesa/mesa), driver `src/kosmickrisp`
-- Mesa commit: `aef7195d4f0eb45087c1d3c2baa596595efe6d96` (`main`, "nv50/ci: update nv96 results")
-- Series head: `0c24d457aae97509bfba4368381b3c1ed813e6e4` (`kk-endfield`, 11 patches)
-- Series tree: `a2f55bb67d786fc9c780777ec314f7656c808ee7` (`kk-endfield^{tree}`)
+- Mesa commit: `c47fac21994e67d5fce5da4f79627a3088e9a5b2` (`main`, "etnaviv/ml: convert output layout whenever pixels > 1 and channels > 1")
+- Series head: `f32eb9a26a97896cefcb21f544217d500521d106` (`kk-endfield-next`, 17 patches)
+- Series tree: `14698c21d14924417a4ea052acd0e8339788792c` (`kk-endfield-next^{tree}`)
 - License: MIT, matching the SPDX headers of the modified files
 
-`runtime.lock.json` does not carry this pin. Its source components are fixed to `wine`,
-`dxmt`, and `fex`.
-
-The driver is built locally on one Mac. It links Homebrew `libSPIRV-Tools`, so the build
-only runs there. The installed driver lives outside the runtime lanes.
+`runtime.lock.json` pins this commit in `lanes.native-arm64.sources.mesa`, with the patch list
+and the SHA-256 of each file. The `native-arm64` lane builds the driver from it. See
+[README.md](README.md#apply-and-build).
 
 ## Authorship
 
-Original runtime changes by the runtime maintainers. They are not ported from another
-project. The patches come from the `kk-endfield` branch of a local Mesa clone through
-`git format-patch`. Commits `91916fe1`, `a93b6252`, `562f7e2c`, `9db693fa`, `7d8f438f`,
-`0ece3023`, `0f69ce3c`, `b4079f81`, `bf9cf9ed`, `9caed37b`, and `0c24d457` sit directly on
-`aef7195d4f0eb45087c1d3c2baa596595efe6d96`. The pruned series drops the superseded
-queue-residency commit patch, the diagnostic event tracer, the layer residency refcount
-fallback, and the GPU hang debugger. The series applies cleanly to the pin and yields
-the same tree as `kk-endfield`.
+Patches 0001 to 0011 are original runtime changes by the runtime maintainers. They are not
+ported from another project. They come from the `kk-endfield` branch of a local Mesa clone and
+were cherry-picked onto the new pin without conflicts as `ee21b300`, `db51001b`, `d311ef3a`,
+`1f645e84`, `0981e35a`, `47e34e36`, `5371d371`, `3b045a4a`, `5b4d81b6`, `00f84a8b`, and
+`fe2b81a7`. The pruned series drops the superseded queue-residency commit patch, the diagnostic
+event tracer, the layer residency refcount fallback, and the GPU hang debugger.
 
-## Missing integration
+Patches 0012 to 0017 are the runtime's own versions of patches from
+[FineWine](https://github.com/stoicswe/Endfield_FineWine) (commit `59b13b0`, MIT license, as
+Mesa). Each commit message names its FineWine patch file. Mach9's Mesa fork (`athei/mesa`,
+branch `macos-patched`, Alexander Theissen) is the origin of two of them.
 
-1. Add a `mesa` source component to the lock schema, with repository, full commit, and
-   patch list.
-2. Add a prepare step that clones the pinned commit and applies `patches/kosmickrisp/`.
-3. Add a build step that runs Meson for the `kosmickrisp` driver and installs the ICD.
-4. Add a lane output that stages the driver, its ICD manifest, and `VK_DRIVER_FILES` wiring.
-5. Add the MIT license text to `LICENSES/` and the runtime inventory.
+| Patch | FineWine file | Other origin |
+| ----- | ------------- | ------------ |
+| 0012 | `0012-util-the-emulated-barrier-returns-to-one-serial-thread` | Mach9 `0349fadc59b96c791993395d18a96ec95e73532e`, based on the Hadron project |
+| 0013 | `0030-kk-a-copy-stage-barrier-also-waits-for-compute-dispatches` | FineWine's own |
+| 0014 | `0032-kk-command-allocators-above-a-size-are-released-not-pooled` | FineWine's own |
+| 0015 | `0041-kk-msl-values-are-declared-where-they-are-defined` | FineWine's own |
+| 0016 | `0027-kk-per-lane-atomic-operands-after-subgroup-loops` | FineWine's own |
+| 0017 | `0014-wsi-metal-the-surface-and-its-swapchains-keep-a-reference-to-the-layer` | Mach9 `4bf713941b3c2062241edbd9bdd4c66a59a8b141` |
+
+Each port keeps only the change. It drops the FineWine diagnostics, logging, and `FW_KK_*`
+switches. FineWine marks its own patches as LLM-generated, and the Mach9 code as LLM-generated
+upstream of Mach9. Each commit applies on the new pin and yields the same tree as
+`kk-endfield-next`.

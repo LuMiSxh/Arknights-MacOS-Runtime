@@ -59,7 +59,7 @@ The display query leak patch is not carried. The pin moved to DXMT 0.80-361, whi
 
 ## KosmicKrisp
 
-These patches target Mesa `aef7195d4f0eb45087c1d3c2baa596595efe6d96`. They are not in `runtime.lock.json` and no lane builds them. See [provenance](../patches/kosmickrisp/provenance.md).
+These patches target Mesa `c47fac21994e67d5fce5da4f79627a3088e9a5b2`, pinned in `runtime.lock.json`. The `native-arm64` lane builds them. See [provenance](../patches/kosmickrisp/provenance.md). Patches 0012 to 0017 are ports from FineWine and Mach9's Mesa fork, both MIT.
 
 - ID: `kk-keep-allocation-cap`
 - File: `patches/kosmickrisp/0001-kk-keep-the-allocation-cap-on-macOS-27.patch`
@@ -170,6 +170,66 @@ These patches target Mesa `aef7195d4f0eb45087c1d3c2baa596595efe6d96`. They are n
 - Automated gate: Clean `git am`; Mesa build; offline Vulkan `VkPipelineCache` round-trip test passes under `MTL_DEBUG_LAYER=1` for compute, graphics, vertex-only, and corrupt/truncated blobs with zero Metal validation errors and byte-exact re-serialization
 - Manual gate: Arknights: Endfield writes `vulkan_pso_cache.bin` without write errors (~935 MiB instead of failing at 3.23 GiB) and skips the shader warmup screen on warm launches
 - Removal: Drop when upstream KosmicKrisp stops duplicating non-VS MSL and compacts serialized pipeline cache blobs
+
+- ID: `util-serial-thread-barrier`
+- File: `patches/kosmickrisp/0012-util-make-the-emulated-barrier-return-from-one-seria.patch`
+- Source/author: Mach9 Mesa fork `athei/mesa` `macos-patched`, commit `0349fadc59b9`, Alexander Theissen, through FineWine `0012` (commit `59b13b0`)
+- License: MIT (Mesa)
+- Gate: Always on
+- Inactive behavior: Not applicable
+- Automated gate: Clean `git am`; Mesa build
+- Manual gate: Multi-threaded users of `util_barrier` run without deadlock
+- Removal: Drop when upstream Mesa makes the emulated `util_barrier` return from one serial thread
+
+- ID: `kk-copy-barrier-waits-for-dispatch`
+- File: `patches/kosmickrisp/0013-kk-make-a-copy-stage-barrier-also-wait-for-compute-d.patch`
+- Source/author: FineWine `0030` (commit `59b13b0`), FineWine's own fix
+- License: MIT (Mesa)
+- Gate: Always on
+- Inactive behavior: Not applicable
+- Automated gate: Clean `git am`; Mesa build
+- Manual gate: A vkd3d-proton query gather after `vkCmdUpdateBuffer` finishes without a GPU timeout
+- Removal: Drop when upstream KosmicKrisp orders `COPY` stage barriers against its compute-based `vkCmdUpdateBuffer` and `vkCmdFillBuffer`
+
+- ID: `kk-release-large-command-allocators`
+- File: `patches/kosmickrisp/0014-kk-release-large-Metal-4-command-allocators-instead-.patch`
+- Source/author: FineWine `0032` (commit `59b13b0`), FineWine's own fix, without its `FW_KK_ALLOCATOR_*` switches
+- License: MIT (Mesa)
+- Gate: Always on
+- Inactive behavior: Not applicable
+- Automated gate: Clean `git am`; Mesa build
+- Manual gate: `IOAccelerator` memory returns within seconds after a frame with millions of draws; no Metal validation errors under `MTL_DEBUG_LAYER=1`
+- Removal: Drop when upstream KosmicKrisp releases large command allocators and stops sharing one between pending command buffers
+
+- ID: `kk-msl-declare-at-definition`
+- File: `patches/kosmickrisp/0015-kk-declare-MSL-values-where-they-are-defined-not-all.patch`
+- Source/author: FineWine `0041` (commit `59b13b0`), FineWine's own change
+- License: MIT (Mesa)
+- Gate: Always on
+- Inactive behavior: Not applicable
+- Automated gate: Clean `git am`; Mesa build
+- Manual gate: A large D3D12 fragment shader compiles faster and renders the same
+- Removal: Drop when upstream `nir_to_msl` declares SSA values where it defines them
+
+- ID: `kk-lane-atomics-after-subgroup-loops`
+- File: `patches/kosmickrisp/0016-kk-use-per-lane-atomic-operands-after-subgroup-loops.patch`
+- Source/author: FineWine `0027` (commit `59b13b0`), FineWine's own workaround, without its `FW_KK_ATOMIC_WA` switch
+- License: MIT (Mesa)
+- Gate: `KK_WORKAROUND_21`, on unless `MESA_KK_DISABLE_WORKAROUNDS` lists `21`
+- Inactive behavior: Not applicable
+- Automated gate: Clean `git am`; Mesa build
+- Manual gate: A waterfall loop counter into an atomic add gives the per-lane sum
+- Removal: Drop when Apple's Metal compiler combines atomic operands per lane after subgroup loops
+
+- ID: `wsi-metal-layer-retained`
+- File: `patches/kosmickrisp/0017-wsi-metal-make-the-surface-and-its-swapchains-keep-a.patch`
+- Source/author: Mach9 Mesa fork `athei/mesa` `macos-patched`, commit `4bf713941b3c`, Alexander Theissen, through FineWine `0014` (commit `59b13b0`)
+- License: MIT (Mesa)
+- Gate: Always on
+- Inactive behavior: Not applicable
+- Automated gate: Clean `git am`; Mesa build
+- Manual gate: A window that Wine closes before its swapchain no longer crashes the process
+- Removal: Drop when upstream Mesa retains the `CAMetalLayer` in its Metal surface and swapchain
 
 ## ACE
 

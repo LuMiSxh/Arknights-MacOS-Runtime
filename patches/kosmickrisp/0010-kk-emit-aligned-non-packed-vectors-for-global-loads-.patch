@@ -1,7 +1,7 @@
-From 9caed37b4f27f52229957ae122be3515216d9699 Mon Sep 17 00:00:00 2001
+From 00f84a8bbe252e8016b21524b05691cf8c7951b4 Mon Sep 17 00:00:00 2001
 From: LuMiSxh <76248448+LuMiSxh@users.noreply.github.com>
 Date: Mon, 7 Dec 2026 20:48:22 +0100
-Subject: [PATCH 10/11] kk: emit aligned non-packed vectors for global loads
+Subject: [PATCH 10/17] kk: emit aligned non-packed vectors for global loads
  and stores
 
 KosmicKrisp unconditionally cast vector load_global and store_global accesses to packed_* Metal vector types, which carry element alignment rather than natural vector alignment. Apple's Metal compiler splits packed_uint2 accesses into two separate 32-bit @air.load/store.device_coherent.i32 operations.
