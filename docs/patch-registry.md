@@ -55,11 +55,89 @@ The filter matches the case-insensitive final basename `a9d41799f1af1868f2db4956
 
 Both `Present` paths keep `UpdateStatistics` behind `DXMT_DEBUG`, which avoids its per-present `std::format` calls in release builds. `PresentBoundary` gates the rolling statistics aggregation the same way. Release builds keep the frame counters and synchronization.
 
+### NGX for Vulkan (DLSS super resolution)
+
+- ID: `dxmt-nvngx-vulkan`
+- File: `patches/dxmt/0002-nvngx-NGX-for-Vulkan-programs-DLSS-super-resolution-.patch`
+- Component/base: DXMT <!-- pin:dxmt.commit|code -->`0060b56d03e841f345dd6c261342b43a8cf8ad4a`<!-- /pin -->
+- Source/author: Adapted from FineWine `nvngx_moltenvk.cpp` and its driver gate, super resolution only
+- License: LGPL-2.1-or-later (DXMT)
+- Gate: Always applied on `native-arm64`. The module loads when DXMT's DXGI enables its NVIDIA extension, or when `DXMT_ENABLE_NVEXT=1` is set. It offers DLSS only on a driver whose `driverInfo` ends with `, AKMOCL MetalFX` (KosmicKrisp patch 0019).
+- Inactive behavior: The Direct3D 11 entry points are unchanged. On any other driver the Vulkan capability parameters report super resolution unavailable.
+- Automated gate: Hash, clean application, ARM64EC build, `NVSDK_NGX_VULKAN_*` exports (`scripts/validate_runtime.py`)
+- Manual gate: A Vulkan program evaluates DLSS super resolution on the Apple GPU
+- Removal: Drop when upstream DXMT ships NGX for Vulkan
+
 The display query leak patch is not carried. The pin moved to DXMT 0.80-361, which contains the fix. The pinned commit is <!-- pin:dxmt.commit|code -->`0060b56d03e841f345dd6c261342b43a8cf8ad4a`<!-- /pin -->.
+
+### Objective-C for the native winemetal module
+
+- ID: `dxmt-winemetal-objective-c`
+- File: `patches/dxmt/0003-build-compile-the-native-winemetal-target-as-Objecti.patch`
+- Component/base: DXMT <!-- pin:dxmt.commit|code -->`0060b56d03e841f345dd6c261342b43a8cf8ad4a`<!-- /pin -->
+- Source/author: Original runtime build fix
+- License: LGPL-2.1-or-later (DXMT)
+- Gate: None, always applied on `native-arm64`
+- Inactive behavior: No runtime change; the patch only selects the compiler language
+- Automated gate: Hash, clean application, ARM64EC build
+- Manual gate: The `native-arm64` lane builds `winemetal.so` with Xcode 27
+- Removal: Drop when DXMT selects Objective-C explicitly or stops adding `-arch` to native targets
+
+### Metal view reference count
+
+- ID: `dxmt-winemetal-metal-view-refcount`
+- File: `patches/dxmt/0004-winemetal-keep-a-window-s-Metal-view-alive-until-its.patch`
+- Component/base: DXMT <!-- pin:dxmt.commit|code -->`0060b56d03e841f345dd6c261342b43a8cf8ad4a`<!-- /pin -->
+- Source/author: Ported from FineWine `0009-winemetal-refcount-metal-view-per-window.patch` (commit `59b13b0`), FineWine's own fix
+- License: LGPL-2.1-or-later (DXMT)
+- Gate: None, always applied on `native-arm64`
+- Inactive behavior: One reference per window, as without the patch
+- Automated gate: Hash, clean application, ARM64EC build
+- Manual gate: A program that recreates its swap chain on the same window keeps a visible picture
+- Removal: Drop when upstream DXMT refcounts the Metal view or `winemac.drv` retains it per client view
+
+### NVAPI and DXGI for Streamline
+
+- ID: `dxmt-nvapi-streamline-gpu`
+- File: `patches/dxmt/0005-nvapi-dxgi-nvngx-answer-Streamline-and-DLSS-G-driver.patch`
+- Component/base: DXMT <!-- pin:dxmt.commit|code -->`0060b56d03e841f345dd6c261342b43a8cf8ad4a`<!-- /pin -->
+- Source/author: Ported from FineWine `0005` (commit `59b13b0`) plus original runtime changes for DLSS-G Reflex, scheduling, and NGX capability queries
+- License: LGPL-2.1-or-later (DXMT)
+- Gate: None, always applied on `native-arm64`. NGX reports frame generation only on a driver that takes the MetalFX request
+- Inactive behavior: `NvAPI_GetLogicalGPUFromPhysicalGPU` reports the one physical GPU; DXGI and NVAPI keep Metal's LUID unless Wine has exactly one adapter; Reflex stubs succeed per `VkDevice` and NGX reports frame generation unavailable on non-MetalFX drivers
+- Automated gate: Hash, clean application, ARM64EC build, `nvapi64.dll` in the payload
+- Manual gate: Streamline finds the logical GPU, adapter LUIDs agree, `sl.log` shows `sl.dlss_g` loading with no Reflex error -3, and Endfield offers DLSS and frame generation on Vulkan
+- Removal: Drop when upstream DXMT covers Streamline's NVAPI/LUID/Reflex queries and NGX DLSS-G capabilities
+
+### NGX frame generation through MetalFX
+
+- ID: `dxmt-nvngx-frame-generation`
+- File: `patches/dxmt/0006-nvngx-DLSS-frame-generation-through-KosmicKrisp-s-Me.patch`
+- Component/base: DXMT <!-- pin:dxmt.commit|code -->`0060b56d03e841f345dd6c261342b43a8cf8ad4a`<!-- /pin -->
+- Source/author: Original runtime change; the parameter names follow FineWine `patches/dxmt/0002`
+- License: LGPL-2.1-or-later (DXMT)
+- Gate: None, always applied on `native-arm64`. NGX reports and creates feature 11 only on a driver whose `driverInfo` has `, AKMOCL FrameInterp` (KosmicKrisp patch 0021)
+- Inactive behavior: NGX reports frame generation unavailable and refuses to create feature 11
+- Automated gate: Hash, clean application, ARM64EC build
+- Manual gate: `nvngx.log` lists the DLSSG parameters once per feature, the driver logs one `MetalFX made a frame interpolator` line, and the game shows the in-between frames
+- Removal: Drop when upstream DXMT implements NGX feature 11
+
+### Cache display description in winemetal
+
+- ID: `dxmt-winemetal-cache-display-description`
+- File: `patches/dxmt/0007-winemetal-cache-display-description-per-display-ID.patch`
+- Component/base: DXMT <!-- pin:dxmt.commit|code -->`0060b56d03e841f345dd6c261342b43a8cf8ad4a`<!-- /pin -->
+- Source/author: Original runtime change
+- License: LGPL-2.1-or-later (DXMT)
+- Gate: None, always applied on `rosetta-x86_64` and `native-arm64`
+- Inactive behavior: Not applicable
+- Automated gate: Hash, clean application, `winemetal.so` build
+- Manual gate: `Time Profiler` on Arknights shows `ColorSyncProfileCreateWithDisplayID` drop from >50% of `winemetal.so` CPU time to near zero
+- Removal: Drop when upstream DXMT caches display descriptions in `_WMTGetDisplayDescription`
 
 ## KosmicKrisp
 
-These patches target Mesa `c47fac21994e67d5fce5da4f79627a3088e9a5b2`, pinned in `runtime.lock.json`. The `native-arm64` lane builds them. See [provenance](../patches/kosmickrisp/provenance.md). Patches 0012 to 0017 are ports from FineWine and Mach9's Mesa fork, both MIT.
+These patches target Mesa `c47fac21994e67d5fce5da4f79627a3088e9a5b2`, pinned in `runtime.lock.json`. The `native-arm64` lane builds them. See [provenance](../patches/kosmickrisp/provenance.md). Patches 0012 to 0019 are ports from FineWine and Mach9's Mesa fork, both MIT. Patches 0020 to 0025 are the runtime's own.
 
 - ID: `kk-keep-allocation-cap`
 - File: `patches/kosmickrisp/0001-kk-keep-the-allocation-cap-on-macOS-27.patch`
@@ -230,6 +308,86 @@ These patches target Mesa `c47fac21994e67d5fce5da4f79627a3088e9a5b2`, pinned in 
 - Automated gate: Clean `git am`; Mesa build
 - Manual gate: A window that Wine closes before its swapchain no longer crashes the process
 - Removal: Drop when upstream Mesa retains the `CAMetalLayer` in its Metal surface and swapchain
+
+- ID: `kk-report-configured-gpu`
+- File: `patches/kosmickrisp/0018-kk-report-the-GPU-a-prefix-asks-for-except-to-vkd3d.patch`
+- Source/author: FineWine `0021` (commit `59b13b0`), FineWine's own change, with the NVIDIA-encoded driver version added
+- License: MIT (Mesa)
+- Gate: `LMISXH_AKMOCL_KK_GPU_VENDOR_ID`, `_DEVICE_ID`, `_NAME`, and `_DRIVER_VERSION` (default off: each unset or malformed value changes nothing); an instance with engine name `vkd3d` never sees them
+- Inactive behavior: The driver reports the Apple GPU
+- Automated gate: Clean `git am`; Mesa build
+- Manual gate: `tests/native/kosmickrisp-metalfx.c` with the variables set and the `EXPECT_GPU_*` variables reports the configured IDs and driver version
+- Removal: Drop when no game needs an NVIDIA adapter for DLSS
+
+- ID: `kk-metalfx-temporal-scaler`
+- File: `patches/kosmickrisp/0019-kk-MetalFX-temporal-scaler-as-a-command-for-DLSS-sup.patch`
+- Source/author: FineWine `0019` (commit `59b13b0`), FineWine's own change, super resolution only
+- License: MIT (Mesa)
+- Gate: Always on; it acts only on a `vkCmdPushConstants` call with a null layout and stage flags `0x584D5746`
+- Inactive behavior: No program sends the request, so nothing changes; `driverInfo` carries `, AKMOCL MetalFX` only where `MTL4FXTemporalScaler` exists
+- Automated gate: Clean `git am`; Mesa build
+- Manual gate: `tests/native/kosmickrisp-metalfx.c` passes, also with `MTL_DEBUG_LAYER=1`; Arknights: Endfield shows DLSS Super Resolution on Vulkan
+- Removal: Drop when KosmicKrisp or Streamline offers another route from NGX to MetalFX
+
+- ID: `kk-streamline-extensions-and-queues`
+- File: `patches/kosmickrisp/0020-kk-advertise-NVIDIA-Streamline-extensions-and-four-g.patch`
+- Source/author: The runtime's own change; no FineWine counterpart
+- License: MIT (Mesa)
+- Gate: `LMISXH_AKMOCL_KK_GPU_VENDOR_ID=10de` (default off); an instance with engine name `vkd3d` never sees the extensions or extra queues
+- Inactive behavior: The driver lists none of the NVIDIA/Win32 stub extensions and reports one queue in family 0
+- Automated gate: Clean `git am`; Mesa build
+- Manual gate: `tests/native/kosmickrisp-low-latency.c` passes with the variable set (Streamline's seven extensions, four queues on family 0, timeline sync across queues, also under `MTL_DEBUG_LAYER=1`) and without it (absent, one queue)
+- Removal: Drop when Streamline no longer requires these extensions or extra queues
+
+- ID: `kk-metalfx-frame-interpolator`
+- File: `patches/kosmickrisp/0021-kk-MetalFX-frame-interpolator-as-a-command-for-DLSS-.patch`
+- Source/author: The runtime's own change; the request and fence handling extend 0019
+- License: MIT (Mesa)
+- Gate: `LMISXH_AKMOCL_KK_GPU_VENDOR_ID=10de` (default off) and a MetalFX frame interpolator on the GPU; an instance with engine name `vkd3d` never takes the request
+- Inactive behavior: The driver ignores operation 3 and driverInfo lacks `, AKMOCL FrameInterp`
+- Automated gate: Clean `git am`; Mesa build
+- Manual gate: `tests/native/kosmickrisp-metalfx-fi.c` interpolates a moving square at render and output size, with a plain output image, across three queues submitted out of order, and through a release with work in flight, also under `MTL_DEBUG_LAYER=1`; without the variable the request does nothing
+- Removal: Drop when DXMT's `nvngx.dll` stops sending frame generation requests
+
+- ID: `present-latency-ungated`
+- File: `patches/kosmickrisp/0022-kk-count-a-present-as-in-flight-only-when-the-GPU-ca.patch`
+- Source/author: The runtime's own change
+- License: MIT (Mesa)
+- Gate: Always on; patch 0005's `LMISXH_AKMOCL_KK_MAX_FRAME_LATENCY` still bounds the count
+- Inactive behavior: Not applicable
+- Automated gate: Clean `git am`; Mesa build
+- Manual gate: `tests/native/kosmickrisp-frame-latency.m` has no acquire over 300 ms
+- Removal: Drop when Streamline no longer presents from a thread that holds a lock the submitting thread needs
+
+- ID: `present-latency-stall-breaker`
+- File: `patches/kosmickrisp/0023-kk-stop-bounding-the-frames-in-flight-when-a-present.patch`
+- Source/author: The runtime's own change
+- License: MIT (Mesa)
+- Gate: Always on; patch 0005's `LMISXH_AKMOCL_KK_MAX_FRAME_LATENCY=0` switches the bound off from the start
+- Inactive behavior: Not applicable
+- Automated gate: Clean `git am`; Mesa build
+- Manual gate: `tests/native/kosmickrisp-frame-latency.m queue-order` has no acquire over 300 ms
+- Removal: Drop when no present can wait behind a gated submit on its queue
+
+- ID: `wsi-latest-present`
+- File: `patches/kosmickrisp/0024-kk-wsi-take-drawables-at-present-and-show-the-latest.patch`
+- Source/author: The runtime's own change
+- License: MIT (Mesa)
+- Gate: Always on
+- Inactive behavior: Not applicable
+- Automated gate: Clean `git am`; Mesa build
+- Manual gate: `tests/native/kosmickrisp-swapchain.m` and `tests/native/kosmickrisp-drawable-starvation.m` pass plain and under `MTL_DEBUG_LAYER=1` (four-image swapchain, non-blocking presents, pending present shown by fetch thread within 250 ms of a drawable freeing)
+- Removal: Drop when Metal hands out drawables fast enough for frame generation bursts and supports 4-drawable layers
+
+- ID: `metalfx-interpolation-edge-pass`
+- File: `patches/kosmickrisp/0025-kk-reproject-the-screen-edges-of-an-interpolated-fra.patch`
+- Source/author: The runtime's own change
+- License: MIT (Mesa)
+- Gate: `LMISXH_AKMOCL_KK_FI_EDGE_FIX` (default on): unset or exactly `1` keeps the pass on, any other value turns it off; `LMISXH_AKMOCL_KK_FI_EDGE_VIGNETTE=0` turns off the online shading estimate and leaves the sources unscaled
+- Inactive behavior: The interpolated frame is what MetalFX made
+- Automated gate: Clean `git am`; Mesa build
+- Manual gate: `tests/native/kosmickrisp-metalfx-fi.c` passes plain and under `MTL_DEBUG_LAYER=1` (plain pan, exponential vignette, reset to plain, sine vignette)
+- Removal: Drop when MetalFX handles the screen edges itself
 
 ## ACE
 

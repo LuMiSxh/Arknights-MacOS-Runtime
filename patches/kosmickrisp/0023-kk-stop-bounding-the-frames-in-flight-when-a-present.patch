@@ -1,0 +1,78 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuMiSxh <76248448+LuMiSxh@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 09:30:00 +0100
+Subject: [PATCH] kk: stop bounding the frames in flight when a present stalls
+
+Patch 0027 counts a present as in flight only when the GPU can finish it, but a present can still
+wait behind work that a submit queued ahead of it on the same Metal queue holds back. The acquire then
+waited the whole 5 s limit for it while Streamline's pacer timed out every 500 ms: an in-game trace
+showed 50 present waits of about 500 ms and 80 pacer timeouts. A present that is still incomplete
+after 100 ms is held by something outside the driver, so the wait now ends and switches the bound off for
+that swapchain, with one log line. The native frame-latency test has a queue-order scenario for it.
+---
+ src/vulkan/wsi/wsi_common_metal.c | 20 ++++++++++++++++----
+ 1 file changed, 16 insertions(+), 4 deletions(-)
+
+diff --git a/src/vulkan/wsi/wsi_common_metal.c b/src/vulkan/wsi/wsi_common_metal.c
+index 8cc6f264d14..24f56ed3beb 100644
+--- a/src/vulkan/wsi/wsi_common_metal.c
++++ b/src/vulkan/wsi/wsi_common_metal.c
+@@ -10,6 +10,7 @@
+ #include "vk_util.h"
+ 
+ #include "util/cnd_monotonic.h"
++#include "util/log.h"
+ #include "util/os_time.h"
+ #include "util/timespec.h"
+ #include "util/u_vector.h"
+@@ -344,7 +345,12 @@ struct wsi_metal_image {
+    CAMetalDrawable *drawable;
+ };
+ 
+-#define WSI_METAL_FRAME_LATENCY_TIMEOUT_MS 5000ull
++/* A real frame completes in a few milliseconds. A present that is still
++ * incomplete after this long is held by something outside the driver, such as
++ * another thread's submit that the acquiring thread is itself keeping from
++ * running, and waiting longer only adds a timeout of that thread's to every
++ * frame. */
++#define WSI_METAL_FRAME_LATENCY_STALL_MS   100ull
+ #define WSI_METAL_FRAME_LATENCY_SLICE_MS   50ull
+ 
+ struct wsi_metal_present_info {
+@@ -682,7 +688,8 @@ wsi_metal_device_is_lost(const struct wsi_swapchain *chain)
+ 
+ /* Blocks until fewer than max_frame_latency presented frames are incomplete.
+  * Runs before drawable acquire so the CPU does not run ahead of the GPU or
+- * destabilize frame-generation pacing on a 3-drawable swapchain. */
++ * destabilize frame-generation pacing on a 3-drawable swapchain. A wait that
++ * lasts WSI_METAL_FRAME_LATENCY_STALL_MS ends the bound for this swapchain. */
+ static VkResult
+ wsi_metal_wait_frame_latency(struct wsi_metal_swapchain *chain)
+ {
+@@ -697,7 +704,7 @@ wsi_metal_wait_frame_latency(struct wsi_metal_swapchain *chain)
+    }
+ 
+    const uint64_t deadline_ns =
+-      os_time_get_nano() + WSI_METAL_FRAME_LATENCY_TIMEOUT_MS * 1000000ull;
++      os_time_get_nano() + WSI_METAL_FRAME_LATENCY_STALL_MS * 1000000ull;
+ 
+    while (info->frames_inflight >= limit) {
+       if (wsi_metal_device_is_lost(&chain->base)) {
+@@ -705,8 +712,13 @@ wsi_metal_wait_frame_latency(struct wsi_metal_swapchain *chain)
+          break;
+       }
+       const uint64_t now_ns = os_time_get_nano();
+-      if (now_ns >= deadline_ns)
++      if (now_ns >= deadline_ns) {
++         mesa_logi("a present stayed incomplete for %llu ms; no longer "
++                   "bounding the frames in flight of this swapchain",
++                   (unsigned long long)WSI_METAL_FRAME_LATENCY_STALL_MS);
++         chain->max_frame_latency = 0u;
+          break;
++      }
+       struct timespec abs_timespec;
+       timespec_from_nsec(&abs_timespec,
+          os_time_get_absolute_timeout(
+-- 
+2.54.0 (Apple Git-157)
+

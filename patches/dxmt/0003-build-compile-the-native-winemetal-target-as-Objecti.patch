@@ -1,0 +1,30 @@
+From 0e2ebdccd54ed12b6846ae77024d432ef79deebd Mon Sep 17 00:00:00 2001
+From: LuMiSxh <76248448+LuMiSxh@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 15:37:10 +0100
+Subject: [PATCH] build: compile the native winemetal target as Objective-C
+
+The DXMT cross build adds -arch to every native target. With -arch present, the
+clang driver does not turn -ObjC into an Objective-C input, so winemetal_unix.c
+compiled as C and failed on Cocoa's @class declarations. Select the language
+explicitly instead.
+---
+ src/winemetal/unix/meson.build | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/src/winemetal/unix/meson.build b/src/winemetal/unix/meson.build
+index 3f20c2b..624ca51 100644
+--- a/src/winemetal/unix/meson.build
++++ b/src/winemetal/unix/meson.build
+@@ -28,7 +28,8 @@ shared_library('winemetal', winemetal_unix_src,
+   name_prefix         : '',
+   dependencies        : [ airconv_dep_darwin ],
+   include_directories : dxmt_include_path,
+-  c_args              : ['-ObjC'],
++  # The cross build adds `-arch` to this native target, where `-ObjC` does not select the language.
++  c_args              : ['-x', 'objective-c'],
+   link_args           : winemetal_unix_ld_args,
+   native              : true,
+   name_suffix         : 'so',
+-- 
+2.54.0 (Apple Git-157)
+

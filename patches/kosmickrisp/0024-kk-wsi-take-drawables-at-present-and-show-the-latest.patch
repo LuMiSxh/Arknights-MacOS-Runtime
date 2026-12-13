@@ -1,0 +1,895 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuMiSxh <76248448+LuMiSxh@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 20:55:06 +0100
+Subject: [PATCH] kk/wsi: take drawables at present and show the latest present
+ when one frees
+
+Clamp CAMetalLayer.maximumDrawableCount to [2, 3] while keeping the application's swapchain image count (Streamline requests 4), and take drawables in prepare_present instead of acquire. Fetch the next drawable asynchronously on a dedicated dispatch queue so vkQueuePresentKHR never blocks waiting for a drawable: a present that finds none is stored as the one pending present (a newer present replaces it, signalling semaphores/fences as usual), and whichever thread gets the next drawable first (typically the fetch queue as soon as nextDrawable returns) blits and presents it immediately.
+---
+ src/vulkan/wsi/wsi_common.c             |   3 +
+ src/vulkan/wsi/wsi_common_metal.c       | 533 +++++++++++++++++++++---
+ src/vulkan/wsi/wsi_common_metal_layer.h |  26 +-
+ src/vulkan/wsi/wsi_common_metal_layer.m |  49 ++-
+ src/vulkan/wsi/wsi_common_private.h     |   4 +
+ 5 files changed, 553 insertions(+), 62 deletions(-)
+
+diff --git a/src/vulkan/wsi/wsi_common.c b/src/vulkan/wsi/wsi_common.c
+index c3953b1918f..079842beed1 100644
+--- a/src/vulkan/wsi/wsi_common.c
++++ b/src/vulkan/wsi/wsi_common.c
+@@ -2653,6 +2653,9 @@ wsi_common_queue_present(const struct wsi_device *wsi,
+ 
+       wsi_image_signal_info_init(&image_signal_infos[i]);
+ 
++      if (swapchain->prepare_present && results[i] == VK_SUCCESS)
++         results[i] = swapchain->prepare_present(swapchain, image_index);
++
+       wsi_image_signal_info_add_fence(&image_signal_infos[i],
+                                       swapchain->fences[image_index]);
+ 
+diff --git a/src/vulkan/wsi/wsi_common_metal.c b/src/vulkan/wsi/wsi_common_metal.c
+index 24f56ed3beb..d16fcfdbdd7 100644
+--- a/src/vulkan/wsi/wsi_common_metal.c
++++ b/src/vulkan/wsi/wsi_common_metal.c
+@@ -7,12 +7,14 @@
+ #include "vk_device.h"
+ #include "vk_instance.h"
+ #include "vk_physical_device.h"
++#include "vk_queue.h"
+ #include "vk_util.h"
+ 
+ #include "util/cnd_monotonic.h"
+ #include "util/log.h"
+ #include "util/os_time.h"
+ #include "util/timespec.h"
++#include "util/u_atomic.h"
+ #include "util/u_vector.h"
+ 
+ #include "wsi_common_entrypoints.h"
+@@ -25,6 +27,7 @@
+ #include <errno.h>
+ #include <limits.h>
+ #include <stdlib.h>
++#include <string.h>
+ 
+ struct wsi_metal {
+    struct wsi_interface base;
+@@ -353,6 +356,12 @@ struct wsi_metal_image {
+ #define WSI_METAL_FRAME_LATENCY_STALL_MS   100ull
+ #define WSI_METAL_FRAME_LATENCY_SLICE_MS   50ull
+ 
++/* A present does not wait for its drawable: the next drawable is fetched
++ * ahead on a queue of its own, and a present that finds none is deferred
++ * (see wsi_metal_swapchain_prepare_present). */
++#define WSI_METAL_FETCH_SLICE_MS           50ull
++#define WSI_METAL_DROP_LOG_PERIOD          50u
++
+ struct wsi_metal_present_info {
+    /* Present info is ref-counted so that, if a lingering present handler is
+     * waiting to execute after the swapchain is freed, we can defer freeing it
+@@ -365,8 +374,47 @@ struct wsi_metal_present_info {
+ 
+    struct u_cnd_monotonic frame_cond;
+    int64_t frames_inflight;
++
++   /* The drawable fetch, under the mutex. A fetch runs nextDrawable on a
++    * queue of its own so that no thread of the application or of the driver
++    * blocks in it for longer than the present waits (see
++    * wsi_metal_swapchain_prepare_present). The next drawable is always being
++    * fetched or waiting in fetched: a fetch starts when the drawable before
++    * it has been presented, and goes on across nextDrawable timeouts.
++    * abandoned is set when the swapchain is gone, so a fetch that ends later
++    * releases its drawable. A running fetch holds a reference of this
++    * present info. */
++   struct u_cnd_monotonic fetch_cond;
++   bool fetch_running;
++   bool abandoned;
++   CAMetalDrawable *fetched;
++   void *fetch_queue;
++
++   /* The one present that found no drawable and still waits for one, under
++    * the mutex: the index of its image, or -1. Its image holds the frame
++    * until the next present of the swapchain shows it or replaces it, so the
++    * acquire that comes round to the image has to end the wait first.
++    * pending_flushing is set while a thread shows it (the fetch queue, or
++    * the application's present thread; whoever sets it owns the flush).
++    * Broadcasts of fetch_cond announce its end. */
++   int32_t pending_image;
++   bool pending_flushing;
++
++   /* The swapchain the fetch queue shows a pending present on. Valid while
++    * pending_flushing is set: the swapchain waits for the flush before it is
++    * destroyed. */
++   struct wsi_metal_swapchain *chain;
++
++   /* Keeps the swapchain's command pool and its blit queue to one thread at
++    * a time, which is either a present of the application or a flush on the
++    * fetch queue. Nothing waits for Metal under it. */
++   mtx_t blit_mutex;
+ };
+ 
++/* The screen is looked at again once per this many presents, which is how a
++ * window moved onto a screen with another refresh rate is noticed. */
++#define WSI_METAL_REFRESH_RATE_PRESENTS 32
++
+ struct wsi_metal_swapchain {
+    struct wsi_swapchain base;
+ 
+@@ -383,6 +431,8 @@ struct wsi_metal_swapchain {
+    uint32_t current_image_index;
+    uint32_t max_frame_latency;
+ 
++   uint32_t dropped_presents;
++
+    /* VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR */
+    bool opaque_composition;
+ 
+@@ -427,6 +477,37 @@ wsi_metal_create_present_info()
+       return NULL;
+    }
+ 
++   info->pending_image = -1;
++   ret = u_cnd_monotonic_init(&info->fetch_cond);
++   if (ret != thrd_success) {
++      u_cnd_monotonic_destroy(&info->frame_cond);
++      u_cnd_monotonic_destroy(&info->present_id_cond);
++      mtx_destroy(&info->mutex);
++      vk_free(allocator, info);
++      return NULL;
++   }
++
++   info->fetch_queue = wsi_metal_create_fetch_queue();
++   if (info->fetch_queue == NULL) {
++      u_cnd_monotonic_destroy(&info->fetch_cond);
++      u_cnd_monotonic_destroy(&info->frame_cond);
++      u_cnd_monotonic_destroy(&info->present_id_cond);
++      mtx_destroy(&info->mutex);
++      vk_free(allocator, info);
++      return NULL;
++   }
++
++   ret = mtx_init(&info->blit_mutex, mtx_plain);
++   if (ret != thrd_success) {
++      wsi_metal_release_fetch_queue(info->fetch_queue);
++      u_cnd_monotonic_destroy(&info->fetch_cond);
++      u_cnd_monotonic_destroy(&info->frame_cond);
++      u_cnd_monotonic_destroy(&info->present_id_cond);
++      mtx_destroy(&info->mutex);
++      vk_free(allocator, info);
++      return NULL;
++   }
++
+    info->ref_count = 1;
+    return info;
+ }
+@@ -440,9 +521,14 @@ wsi_metal_release_present_info(struct wsi_metal_present_info *info)
+    if (ref_count)
+       return;
+ 
++   if (info->fetched)
++      wsi_metal_release_drawable(info->fetched);
++   wsi_metal_release_fetch_queue(info->fetch_queue);
++   mtx_destroy(&info->blit_mutex);
+    mtx_destroy(&info->mutex);
+    u_cnd_monotonic_destroy(&info->present_id_cond);
+    u_cnd_monotonic_destroy(&info->frame_cond);
++   u_cnd_monotonic_destroy(&info->fetch_cond);
+ 
+    /* See `wsi_metal_alloc_present_info` */
+    vk_free(vk_default_allocator(), info);
+@@ -557,6 +643,13 @@ wsi_cmd_blit_image_to_image(const struct wsi_swapchain *chain,
+       };
+       wsi->BeginCommandBuffer(image->blit.cmd_buffers[i], &begin_info);
+ 
++      /* A present dropped for want of a drawable still submits this command
++       * buffer, which has nothing to do. */
++      if (!metal_image->drawable) {
++         result = wsi->EndCommandBuffer(image->blit.cmd_buffers[i]);
++         continue;
++      }
++
+       VkImageMemoryBarrier img_mem_barriers[] = {
+          {
+             .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+@@ -732,6 +825,141 @@ wsi_metal_wait_frame_latency(struct wsi_metal_swapchain *chain)
+    return result;
+ }
+ 
++/* A present whose frame was never shown. */
++static void
++wsi_metal_count_dropped(struct wsi_metal_swapchain *chain)
++{
++   const uint32_t dropped = p_atomic_inc_return(&chain->dropped_presents);
++   if (dropped % WSI_METAL_DROP_LOG_PERIOD == 1)
++      mesa_logi("no drawable in time: %u presents dropped so far", dropped);
++}
++
++static VkResult
++wsi_metal_flush_pending(struct wsi_metal_swapchain *chain,
++                        uint32_t image_index, CAMetalDrawable *drawable,
++                        const char *by);
++
++/* The end of a drawable fetch, on the fetch queue. A pending present that
++ * nobody is showing gets the drawable and is shown here at once, so it is not
++ * held back until the application's next present. Otherwise the drawable
++ * waits in info->fetched for a present. Returns whether the fetch goes on:
++ * nextDrawable gives up after a second, and the next drawable is always
++ * wanted. */
++static bool
++wsi_metal_fetch_done(void *present_info_ptr, CAMetalDrawable *drawable)
++{
++   struct wsi_metal_present_info *info = present_info_ptr;
++   bool again = false;
++   int32_t flush_image = -1;
++
++   mtx_lock(&info->mutex);
++   if (info->abandoned) {
++      if (drawable)
++         wsi_metal_release_drawable(drawable);
++      info->fetch_running = false;
++   } else if (drawable) {
++      assert(!info->fetched);
++      if (info->pending_image >= 0 && !info->pending_flushing) {
++         /* fetch_running stays set until the flush is over, so that no
++          * nextDrawable runs while the drawable is presented. */
++         flush_image = info->pending_image;
++         info->pending_flushing = true;
++      } else {
++         info->fetched = drawable;
++         info->fetch_running = false;
++      }
++   } else {
++      again = true;
++   }
++   u_cnd_monotonic_broadcast(&info->fetch_cond);
++   mtx_unlock(&info->mutex);
++
++   if (flush_image >= 0) {
++      const VkResult result =
++         wsi_metal_flush_pending(info->chain, flush_image, drawable, "fetch");
++      if (result != VK_SUCCESS)
++         mesa_loge("pending present of image %d lost: %d", flush_image, result);
++   }
++
++   if (!again)
++      wsi_metal_release_present_info(info);
++   return again;
++}
++
++/* Starts the fetch of the next drawable unless one is under way or has come
++ * and waits in info->fetched. Called with the mutex held. */
++static void
++wsi_metal_start_fetch(struct wsi_metal_swapchain *chain)
++{
++   struct wsi_metal_present_info *info = chain->present_info;
++
++   if (info->fetch_running || info->fetched || info->abandoned)
++      return;
++
++   info->fetch_running = true;
++   wsi_metal_retain_present_info(info);
++   wsi_metal_layer_fetch_drawable(info->fetch_queue, chain->layer,
++                                  wsi_metal_fetch_done, info);
++}
++
++/* Takes the drawable that is ready, or waits for one for at most wait_ns.
++ * NULL when none came in time. A fetch that is under way holds a lock of the
++ * layer (CAMetalLayer takes the lock for the whole of nextDrawable), and
++ * -[CAMetalDrawable present] needs it, so the next fetch starts only when
++ * the drawable has been presented (wsi_metal_swapchain_queue_present,
++ * wsi_metal_flush_pending). */
++static CAMetalDrawable *
++wsi_metal_take_drawable(struct wsi_metal_swapchain *chain, uint64_t wait_ns)
++{
++   struct wsi_metal_present_info *info = chain->present_info;
++   const uint64_t deadline_ns = os_time_get_nano() + wait_ns;
++   CAMetalDrawable *drawable = NULL;
++
++   mtx_lock(&info->mutex);
++   while (!info->fetched) {
++      wsi_metal_start_fetch(chain);
++
++      const uint64_t now_ns = os_time_get_nano();
++      if (now_ns >= deadline_ns || wsi_metal_device_is_lost(&chain->base))
++         break;
++      struct timespec abs_timespec;
++      timespec_from_nsec(&abs_timespec,
++         os_time_get_absolute_timeout(MIN2(deadline_ns - now_ns,
++            WSI_METAL_FETCH_SLICE_MS * 1000000ull)));
++      u_cnd_monotonic_timedwait(&info->fetch_cond, &info->mutex, &abs_timespec);
++   }
++   drawable = info->fetched;
++   info->fetched = NULL;
++   mtx_unlock(&info->mutex);
++   return drawable;
++}
++
++/* An acquire that comes round to the image of a deferred present ends the
++ * wait: the app is about to draw into the image. A present that is showing
++ * the image right now finishes first. */
++static void
++wsi_metal_end_pending_wait(struct wsi_metal_swapchain *chain,
++                           uint32_t image_index)
++{
++   struct wsi_metal_present_info *info = chain->present_info;
++
++   mtx_lock(&info->mutex);
++   while (info->pending_image == (int32_t)image_index &&
++          info->pending_flushing)
++      u_cnd_monotonic_wait(&info->fetch_cond, &info->mutex);
++   if (info->pending_image == (int32_t)image_index) {
++      info->pending_image = -1;
++      wsi_metal_count_dropped(chain);
++   }
++   mtx_unlock(&info->mutex);
++}
++
++/* An acquire hands out an image without a drawable. A drawable is a slot of
++ * the layer's pool of three, held until the display is done with it, and
++ * Streamline asks for four images and acquires the fourth before it lets the
++ * presents of the others run. Taking the drawable in the acquire made that
++ * acquire wait for a present that was waiting for it. The present takes it
++ * (wsi_metal_swapchain_prepare_present) before it records the blit. */
+ static VkResult
+ wsi_metal_swapchain_acquire_next_image(struct wsi_swapchain *wsi_chain,
+                                        const VkAcquireNextImageInfoKHR *info,
+@@ -739,8 +967,6 @@ wsi_metal_swapchain_acquire_next_image(struct wsi_swapchain *wsi_chain,
+ {
+    struct wsi_metal_swapchain *chain =
+       (struct wsi_metal_swapchain *)wsi_chain;
+-   struct timespec start_time, end_time;
+-   struct timespec rel_timeout;
+ 
+    if (wsi_metal_device_is_lost(wsi_chain)) {
+       /* Apps such as vkcube retry acquire from a display link thread at once;
+@@ -755,38 +981,200 @@ wsi_metal_swapchain_acquire_next_image(struct wsi_swapchain *wsi_chain,
+          return result;
+    }
+ 
+-   timespec_from_nsec(&rel_timeout, info->timeout);
++   *image_index = (chain->current_image_index++) % chain->base.image_count;
++   wsi_metal_end_pending_wait(chain, *image_index);
++   return VK_SUCCESS;
++}
+ 
+-   clock_gettime(CLOCK_MONOTONIC, &start_time);
+-   timespec_add(&end_time, &rel_timeout, &start_time);
++static void
++wsi_metal_show_drawable(struct wsi_metal_swapchain *chain,
++                        struct wsi_metal_image *image, uint64_t present_id);
+ 
+-   while (1) {
+-      /* Try to acquire an drawable. Unfortunately we might block for up to 1 second. */
+-      CAMetalDrawable *drawable = wsi_metal_layer_acquire_drawable(chain->layer);
+-      if (drawable) {
+-         uint32_t i = (chain->current_image_index++) % chain->base.image_count;
+-         struct wsi_metal_image *image = &chain->images[i];
+-         *image_index = i;
+-         image->drawable = drawable;
+-         if (!wsi_chain->wsi->sw) {
+-            chain->base.wsi->metal.bind_drawable_to_vkimage(image->base.blit.image,
+-                                                            image->drawable);
+-            /* Since present images will only be backed by MTLTextures after acquisition,
+-             * we need to re-record the command buffer so it uses the new drawable. */
+-            wsi_cmd_blit_image_to_image(wsi_chain, &wsi_chain->image_info, &image->base);
+-         }
+-         return VK_SUCCESS;
+-      }
++/* Shows the deferred present of image_index on drawable: records its blit,
++ * submits it behind everything on the blit queue, which holds the blits of
++ * the presents before it, and presents the drawable. The present already
++ * signalled its semaphores and fences and completed its present id when it
++ * was deferred; the image stays out of reach of the app until this returns
++ * (wsi_metal_end_pending_wait). blit_mutex keeps the command pool and the
++ * blit queue to one thread of this swapchain at a time: this runs on the
++ * fetch queue as well as on the application's present thread. */
++static VkResult
++wsi_metal_present_deferred(struct wsi_metal_swapchain *chain,
++                           uint32_t image_index, CAMetalDrawable *drawable)
++{
++   const struct wsi_device *wsi = chain->base.wsi;
++   struct wsi_metal_image *image = &chain->images[image_index];
+ 
+-      if (wsi_metal_device_is_lost(wsi_chain))
+-         return VK_ERROR_DEVICE_LOST;
++   assert(!image->drawable);
++   image->drawable = drawable;
++   wsi->metal.bind_drawable_to_vkimage(image->base.blit.image, drawable);
+ 
+-      /* Check for timeout. */
+-      struct timespec current_time;
+-      clock_gettime(CLOCK_MONOTONIC, &current_time);
+-      if (timespec_after(&current_time, &end_time))
+-         return VK_NOT_READY;
++   mtx_lock(&chain->present_info->blit_mutex);
++   VkResult result = wsi_cmd_blit_image_to_image(&chain->base,
++                                                 &chain->base.image_info,
++                                                 &image->base);
++   if (result == VK_SUCCESS) {
++      const VkCommandBufferSubmitInfo cmd_info = {
++         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
++         .commandBuffer = image->base.blit.cmd_buffers[0],
++      };
++      const VkSubmitInfo2 submit_info = {
++         .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
++         .commandBufferInfoCount = 1,
++         .pCommandBufferInfos = &cmd_info,
++      };
++      result = wsi->QueueSubmit2(vk_queue_to_handle(chain->base.blit.queue),
++                                 1, &submit_info, VK_NULL_HANDLE);
+    }
++   mtx_unlock(&chain->present_info->blit_mutex);
++   if (result != VK_SUCCESS) {
++      wsi_metal_release_drawable(image->drawable);
++      image->drawable = NULL;
++      return result;
++   }
++
++   /* No Metal call runs under a lock: -[CAMetalDrawable present] waits for
++    * the lock of a running nextDrawable. */
++   wsi_metal_show_drawable(chain, image, 0);
++   return VK_SUCCESS;
++}
++
++/* Ends the flush of the pending present that the caller started by taking
++ * pending_flushing (see wsi_metal_claim_pending): shows image_index on
++ * drawable, then lets the next fetch start and wakes the threads that wait
++ * for the flush. by names the thread for the trace. */
++static VkResult
++wsi_metal_flush_pending(struct wsi_metal_swapchain *chain,
++                        uint32_t image_index, CAMetalDrawable *drawable,
++                        const char *by)
++{
++   struct wsi_metal_present_info *info = chain->present_info;
++
++   VkResult result = wsi_metal_present_deferred(chain, image_index, drawable);
++
++   mtx_lock(&info->mutex);
++   info->pending_image = -1;
++   info->pending_flushing = false;
++   info->fetch_running = false;
++   wsi_metal_start_fetch(chain);
++   u_cnd_monotonic_broadcast(&info->fetch_cond);
++   mtx_unlock(&info->mutex);
++   return result;
++}
++
++static bool
++wsi_metal_defers_presents(const struct wsi_metal_swapchain *chain)
++{
++   return chain->base.blit.queue != NULL;
++}
++
++/* Called at the end of the present of an image that found no drawable, once
++ * its blit is submitted: from here on the pending present may be shown. A
++ * drawable that has come meanwhile shows it now, on this thread; otherwise
++ * the fetch queue shows it when the drawable comes
++ * (wsi_metal_fetch_done). */
++static VkResult
++wsi_metal_publish_pending(struct wsi_metal_swapchain *chain,
++                          uint32_t image_index)
++{
++   struct wsi_metal_present_info *info = chain->present_info;
++   CAMetalDrawable *drawable = NULL;
++
++   mtx_lock(&info->mutex);
++   assert(info->pending_image < 0 && !info->pending_flushing);
++   info->pending_image = image_index;
++   if (info->fetched && !info->abandoned) {
++      drawable = info->fetched;
++      info->fetched = NULL;
++      info->pending_flushing = true;
++   }
++   mtx_unlock(&info->mutex);
++
++   if (!drawable)
++      return VK_SUCCESS;
++   return wsi_metal_flush_pending(chain, image_index, drawable, "present");
++}
++
++/* Called for every present, before it is submitted: gives it a drawable.
++ *
++ * Under frame generation the pool's three drawables stay out for 100 ms or
++ * more, and a present that waited for one held back the application's
++ * present thread: the in-game trace spent 59% of the thread's time in such
++ * waits, and the frames behind them came late. So nothing waits. The next
++ * drawable is fetched ahead (wsi_metal_take_drawable) and a present that
++ * finds none is deferred: it records a blit with nothing in it, which
++ * signals its semaphores and fences as any present does, and its image is
++ * held back from the app (wsi_metal_end_pending_wait). Only the newest
++ * deferred present is kept.
++ *
++ * The deferred present is shown by whichever thread gets the next drawable
++ * first. The fetch queue does it the moment nextDrawable returns
++ * (wsi_metal_fetch_done), so the frame is not held back by a present that
++ * may be a frame away. A present that finds a drawable while a deferred
++ * present waits shows that one first, before anything else, and one that
++ * finds none replaces it, which counts as a dropped present. A present that
++ * comes while the fetch queue shows the deferred present waits for it to
++ * finish, so presents reach the display in the order the application made
++ * them. */
++static VkResult
++wsi_metal_swapchain_prepare_present(struct wsi_swapchain *wsi_chain,
++                                    uint32_t image_index)
++{
++   struct wsi_metal_swapchain *chain =
++      (struct wsi_metal_swapchain *)wsi_chain;
++   struct wsi_metal_image *image = &chain->images[image_index];
++   struct wsi_metal_present_info *info = chain->present_info;
++
++   if (wsi_metal_device_is_lost(wsi_chain))
++      return VK_ERROR_DEVICE_LOST;
++
++   CAMetalDrawable *drawable = wsi_metal_take_drawable(chain, 0);
++
++   mtx_lock(&info->mutex);
++   while (info->pending_flushing)
++      u_cnd_monotonic_wait(&info->fetch_cond, &info->mutex);
++   const int32_t pending = info->pending_image;
++   const bool flush = pending >= 0 && drawable != NULL;
++   if (flush) {
++      info->pending_flushing = true;
++   } else if (pending >= 0) {
++      info->pending_image = -1;
++      wsi_metal_count_dropped(chain);
++   }
++   mtx_unlock(&info->mutex);
++
++   if (flush) {
++      VkResult result =
++         wsi_metal_flush_pending(chain, pending, drawable, "present");
++      drawable = wsi_metal_take_drawable(chain, 0);
++      if (result != VK_SUCCESS) {
++         if (drawable)
++            wsi_metal_release_drawable(drawable);
++         return result;
++      }
++   }
++
++   if (image->drawable)
++      wsi_metal_release_drawable(image->drawable);
++   image->drawable = drawable;
++
++   if (drawable) {
++      if (!wsi_chain->wsi->sw)
++         chain->base.wsi->metal.bind_drawable_to_vkimage(image->base.blit.image,
++                                                         image->drawable);
++   } else if (!wsi_metal_defers_presents(chain)) {
++      wsi_metal_count_dropped(chain);
++   }
++
++   /* Present images are backed by MTLTextures only once they have a
++    * drawable, so the command buffer is recorded now. A present without a
++    * drawable records an empty one. */
++   if (!wsi_chain->wsi->sw) {
++      mtx_lock(&info->blit_mutex);
++      wsi_cmd_blit_image_to_image(wsi_chain, &wsi_chain->image_info, &image->base);
++      mtx_unlock(&info->blit_mutex);
++   }
++   return VK_SUCCESS;
+ }
+ 
+ static VkResult
+@@ -827,8 +1215,9 @@ wsi_metal_swapchain_set_present_mode(struct wsi_swapchain *wsi_chain,
+                                      VkPresentModeKHR mode)
+ {
+    struct wsi_metal_swapchain *chain = (struct wsi_metal_swapchain *)wsi_chain;
+-   const bool immediate_mode = mode == VK_PRESENT_MODE_IMMEDIATE_KHR;
+-   wsi_metal_layer_set_immediate(chain->layer, immediate_mode);
++   chain->base.present_mode = mode;
++   wsi_metal_layer_set_display_sync(chain->layer,
++                                    mode != VK_PRESENT_MODE_IMMEDIATE_KHR);
+ }
+ 
+ static void
+@@ -846,6 +1235,30 @@ wsi_metal_present_complete(void *present_info_ptr, uint64_t present_id)
+    wsi_metal_release_present_info(present_info);
+ }
+ 
++/* Presents the drawable of an image whose blit is recorded and submitted. */
++static void
++wsi_metal_show_drawable(struct wsi_metal_swapchain *chain,
++                        struct wsi_metal_image *image, uint64_t present_id)
++{
++   if (present_id) {
++      wsi_metal_retain_present_info(chain->present_info);
++      wsi_metal_layer_add_presented_handler(
++         image->drawable, wsi_metal_present_complete, chain->present_info,
++         present_id);
++   }
++
++   if (chain->base.wsi->sw) {
++      wsi_metal_layer_blit_and_present(chain->blit_context,
++         &image->drawable,
++         image->base.cpu_map,
++         chain->extent.width, chain->extent.height,
++         image->base.row_pitches[0]);
++   } else {
++      /* Blit is already recorded, just present now */
++      wsi_metal_layer_present(&image->drawable);
++   }
++}
++
+ static VkResult
+ wsi_metal_swapchain_queue_present(struct wsi_swapchain *wsi_chain,
+                                      uint32_t image_index,
+@@ -861,28 +1274,30 @@ wsi_metal_swapchain_queue_present(struct wsi_swapchain *wsi_chain,
+ 
+    /* The acquired drawable is dropped, not presented: its blit never ran. */
+    if (wsi_metal_device_is_lost(wsi_chain)) {
+-      wsi_metal_release_drawable(image->drawable);
++      if (image->drawable)
++         wsi_metal_release_drawable(image->drawable);
+       image->drawable = NULL;
+       return VK_ERROR_DEVICE_LOST;
+    }
+ 
+-   if (present_id && wsi_chain->present_wait_enabled) {
+-      wsi_metal_retain_present_info(chain->present_info);
+-      wsi_metal_layer_add_presented_handler(
+-         image->drawable, wsi_metal_present_complete, chain->present_info,
+-         present_id);
++   /* A dropped present (wsi_metal_swapchain_prepare_present) shows nothing
++    * and is complete at once. */
++   if (!image->drawable) {
++      if (present_id && wsi_chain->present_wait_enabled) {
++         wsi_metal_retain_present_info(chain->present_info);
++         wsi_metal_present_complete(chain->present_info, present_id);
++      }
++      return wsi_metal_defers_presents(chain)
++         ? wsi_metal_publish_pending(chain, image_index)
++         : VK_SUCCESS;
+    }
+ 
+-   if (wsi_chain->wsi->sw) {
+-      wsi_metal_layer_blit_and_present(chain->blit_context,
+-         &image->drawable,
+-         image->base.cpu_map,
+-         chain->extent.width, chain->extent.height,
+-         image->base.row_pitches[0]);
+-   } else {
+-      /* Blit is already recorded, just present now */
+-      wsi_metal_layer_present(&image->drawable);
+-   }
++   if (!wsi_chain->present_wait_enabled)
++      present_id = 0;
++   wsi_metal_show_drawable(chain, image, present_id);
++   mtx_lock(&chain->present_info->mutex);
++   wsi_metal_start_fetch(chain);
++   mtx_unlock(&chain->present_info->mutex);
+ 
+    uint32_t width = 0u, height = 0u;
+    wsi_metal_layer_size(chain->layer, &width, &height);
+@@ -1013,6 +1428,17 @@ wsi_metal_swapchain_destroy(struct wsi_swapchain *wsi_chain,
+    struct wsi_metal_swapchain *chain =
+       (struct wsi_metal_swapchain *)wsi_chain;
+ 
++   mtx_lock(&chain->present_info->mutex);
++   chain->present_info->abandoned = true;
++   if (chain->present_info->fetched)
++      wsi_metal_release_drawable(chain->present_info->fetched);
++   chain->present_info->fetched = NULL;
++   chain->present_info->pending_image = -1;
++   while (chain->present_info->pending_flushing)
++      u_cnd_monotonic_wait(&chain->present_info->fetch_cond,
++                           &chain->present_info->mutex);
++   mtx_unlock(&chain->present_info->mutex);
++
+    for (uint32_t i = 0; i < chain->base.image_count; i++) {
+       struct wsi_metal_image *image = &chain->images[i];
+       if (image->drawable) {
+@@ -1060,8 +1486,8 @@ wsi_metal_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
+    const int num_images = pCreateInfo->minImageCount;
+    const bool opaque_composition =
+       pCreateInfo->compositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+-   const bool immediate_mode =
+-      pCreateInfo->presentMode == VK_PRESENT_MODE_IMMEDIATE_KHR;
++   const bool display_sync =
++      pCreateInfo->presentMode != VK_PRESENT_MODE_IMMEDIATE_KHR;
+ 
+    /* Non-software implementations need to work around a Metal bug
+     * when presenting through Metal4. This is accomplished through
+@@ -1075,7 +1501,7 @@ wsi_metal_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
+    VkResult result = wsi_metal_layer_configure(metal_surface->pLayer,
+       pCreateInfo->imageExtent.width, pCreateInfo->imageExtent.height,
+       num_images, pCreateInfo->imageFormat, pCreateInfo->imageColorSpace,
+-      layer_opaque, immediate_mode, framebuffer_only);
++      layer_opaque, display_sync, framebuffer_only);
+    if (result != VK_SUCCESS)
+       return result;
+ 
+@@ -1109,6 +1535,7 @@ wsi_metal_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
+    chain->base.acquire_next_image = wsi_metal_swapchain_acquire_next_image;
+    chain->base.release_images = wsi_metal_swapchain_release_images;
+    chain->base.set_present_mode = wsi_metal_swapchain_set_present_mode;
++   chain->base.prepare_present = wsi_metal_swapchain_prepare_present;
+    chain->base.queue_present = wsi_metal_swapchain_queue_present;
+    chain->base.wait_for_present = wsi_metal_swapchain_wait_for_present;
+    chain->base.wait_for_present2 = wsi_metal_swapchain_wait_for_present;
+@@ -1152,6 +1579,12 @@ wsi_metal_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
+    if (is_sw_driver)
+       chain->blit_context = wsi_create_metal_layer_blit_context();
+ 
++   /* The first present finds a drawable ready. */
++   chain->present_info->chain = chain;
++   mtx_lock(&chain->present_info->mutex);
++   wsi_metal_start_fetch(chain);
++   mtx_unlock(&chain->present_info->mutex);
++
+    *swapchain_out = &chain->base;
+ 
+    return VK_SUCCESS;
+diff --git a/src/vulkan/wsi/wsi_common_metal_layer.h b/src/vulkan/wsi/wsi_common_metal_layer.h
+index d9374f648fb..0a1f953992f 100644
+--- a/src/vulkan/wsi/wsi_common_metal_layer.h
++++ b/src/vulkan/wsi/wsi_common_metal_layer.h
+@@ -29,14 +29,14 @@ wsi_metal_layer_size(const CAMetalLayer *metal_layer,
+    uint32_t *width, uint32_t *height);
+ 
+ void
+-wsi_metal_layer_set_immediate(const CAMetalLayer *metal_layer,
+-                              bool enable_immediate);
++wsi_metal_layer_set_display_sync(const CAMetalLayer *metal_layer,
++                                 bool enable_display_sync);
+ 
+ VkResult
+ wsi_metal_layer_configure(const CAMetalLayer *metal_layer,
+    uint32_t width, uint32_t height, uint32_t image_count,
+    VkFormat format, VkColorSpaceKHR color_space,
+-   bool enable_opaque, bool enable_immediate, bool framebuffer_only);
++   bool enable_opaque, bool enable_display_sync, bool framebuffer_only);
+ 
+ void
+ wsi_metal_layer_set_hdr_metadata(const CAMetalLayer *metal_layer,
+@@ -48,10 +48,27 @@ wsi_metal_layer_acquire_drawable(const CAMetalLayer *metal_layer);
+ void
+ wsi_metal_release_drawable(CAMetalDrawable *drawable_ptr);
+ 
++/* A serial dispatch queue for wsi_metal_layer_fetch_drawable, one per
++ * swapchain, so that fetches blocked in nextDrawable, for up to one second
++ * each, do not take the workers of a global queue. NULL on failure. */
++void *
++wsi_metal_create_fetch_queue(void);
++
++void
++wsi_metal_release_fetch_queue(void *queue);
++
++/* Calls nextDrawable on the serial queue and then done(data, drawable)
++ * there with a retained drawable, or NULL when nextDrawable timed out. Calls
++ * nextDrawable again for as long as done returns true. */
++void
++wsi_metal_layer_fetch_drawable(void *queue, const CAMetalLayer *metal_layer,
++                               bool (*done)(void *, CAMetalDrawable *),
++                               void *data);
++
+ void
+ wsi_metal_layer_add_presented_handler(CAMetalDrawable *drawable_ptr,
+                                       void (*presented_handler)(void *, uint64_t),
+-                                      void *present_info_ptr, uint64_t present_id);
++                                      void *data, uint64_t present_id);
+ 
+ struct wsi_metal_layer_blit_context;
+ 
+@@ -65,6 +82,7 @@ void
+ wsi_metal_layer_blit_and_present(struct wsi_metal_layer_blit_context *context,
+    CAMetalDrawable **drawable_ptr, void *buffer,
+    uint32_t width, uint32_t height, uint32_t row_pitch);
++
+ void
+ wsi_metal_layer_present(CAMetalDrawable **drawable_ptr);
+ 
+diff --git a/src/vulkan/wsi/wsi_common_metal_layer.m b/src/vulkan/wsi/wsi_common_metal_layer.m
+index 4e892d8ffb3..160523e3594 100644
+--- a/src/vulkan/wsi/wsi_common_metal_layer.m
++++ b/src/vulkan/wsi/wsi_common_metal_layer.m
+@@ -11,6 +11,8 @@
+ #import <QuartzCore/CAMetalLayer.h>
+ #import <Metal/Metal.h>
+ 
++#include "util/macros.h"
++
+ const CAMetalLayer *
+ wsi_metal_layer_retain(const CAMetalLayer *metal_layer)
+ {
+@@ -148,17 +150,17 @@
+ }
+ 
+ void
+-wsi_metal_layer_set_immediate(const CAMetalLayer *metal_layer,
+-                              bool enable_immediate)
++wsi_metal_layer_set_display_sync(const CAMetalLayer *metal_layer,
++                                 bool enable_display_sync)
+ {
+-   metal_layer.displaySyncEnabled = !enable_immediate;
++   metal_layer.displaySyncEnabled = enable_display_sync;
+ }
+ 
+ VkResult
+ wsi_metal_layer_configure(const CAMetalLayer *metal_layer,
+    uint32_t width, uint32_t height, uint32_t image_count,
+    VkFormat format, VkColorSpaceKHR color_space,
+-   bool enable_opaque, bool enable_immediate, bool framebuffer_only)
++   bool enable_opaque, bool enable_display_sync, bool framebuffer_only)
+ {
+    @autoreleasepool {
+       MTLPixelFormat metal_format;
+@@ -179,10 +181,13 @@
+       metal_layer.allowsNextDrawableTimeout = YES;
+       metal_layer.framebufferOnly = framebuffer_only;
+ 
+-      metal_layer.maximumDrawableCount = image_count;
++      /* The swapchain blits its own images into a drawable per present, so
++       * an application may ask for more images than CAMetalLayer accepts
++       * (Streamline asks for 4). Setting a count outside [2, 3] throws. */
++      metal_layer.maximumDrawableCount = image_count < 2u ? 2u : (image_count > 3u ? 3u : image_count);
+       metal_layer.drawableSize = (CGSize){.width = width, .height = height};
+       metal_layer.opaque = enable_opaque;
+-      metal_layer.displaySyncEnabled = !enable_immediate;
++      metal_layer.displaySyncEnabled = enable_display_sync;
+       metal_layer.pixelFormat = metal_format;
+ 
+       metal_layer.colorspace = cg_color_space;
+@@ -294,15 +299,43 @@
+    [(id<CAMetalDrawable>)drawable_ptr release];
+ }
+ 
++void *
++wsi_metal_create_fetch_queue(void)
++{
++   dispatch_queue_attr_t attr = dispatch_queue_attr_make_with_qos_class(
++      DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0);
++   return dispatch_queue_create("org.mesa3d.wsi.metal.fetch", attr);
++}
++
++void
++wsi_metal_release_fetch_queue(void *queue)
++{
++   /* A fetch still queued holds its own reference to the queue. */
++   dispatch_release((dispatch_queue_t)queue);
++}
++
++void
++wsi_metal_layer_fetch_drawable(void *queue, const CAMetalLayer *metal_layer,
++                               bool (*done)(void *, CAMetalDrawable *),
++                               void *data)
++{
++   CAMetalLayer *layer = [(CAMetalLayer *)metal_layer retain];
++   dispatch_async((dispatch_queue_t)queue, ^{
++      while (done(data, wsi_metal_layer_acquire_drawable(layer)))
++         ;
++      [layer release];
++   });
++}
++
+ void
+ wsi_metal_layer_add_presented_handler(CAMetalDrawable *drawable_ptr,
+                                       void (*presented_handler)(void *, uint64_t),
+-                                      void *present_info_ptr, uint64_t present_id)
++                                      void *data, uint64_t present_id)
+ {
+    @autoreleasepool {
+       id<CAMetalDrawable> drawable = (id<CAMetalDrawable>)drawable_ptr;
+       [drawable addPresentedHandler: ^(id<MTLDrawable> mtlDrwbl) {
+-         presented_handler(present_info_ptr, present_id);
++         presented_handler(data, present_id);
+       }];
+    }
+ }
+diff --git a/src/vulkan/wsi/wsi_common_private.h b/src/vulkan/wsi/wsi_common_private.h
+index e1980a7ee80..cf4c5f436c8 100644
+--- a/src/vulkan/wsi/wsi_common_private.h
++++ b/src/vulkan/wsi/wsi_common_private.h
+@@ -307,6 +307,10 @@ struct wsi_swapchain {
+    VkResult (*acquire_next_image)(struct wsi_swapchain *swap_chain,
+                                   const VkAcquireNextImageInfoKHR *info,
+                                   uint32_t *image_index);
++   /* Optional. Runs before the present's submit, so a backend can take what
++    * the submit's blit needs (a drawable) at present time, not at acquire. */
++   VkResult (*prepare_present)(struct wsi_swapchain *swap_chain,
++                               uint32_t image_index);
+    VkResult (*queue_present)(struct wsi_swapchain *swap_chain,
+                              uint32_t image_index,
+                              uint64_t present_id,
+-- 
+2.54.0 (Apple Git-157)
+

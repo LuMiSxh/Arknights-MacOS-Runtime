@@ -17,6 +17,7 @@ import struct
 from pathlib import Path
 
 from scripts.build_common import (
+    ROOT,
     WINE_CONFIGURE_FLAGS,
     WINE_PREFIX,
     Builder,
@@ -27,7 +28,8 @@ from scripts.build_common import (
 )
 from scripts.lanes import Target
 from scripts.lanes.dxmt import build_dxmt
-from scripts.lock.model import Lane
+from scripts.lock.model import Lane, Lock
+from scripts.lock.patches import lane_patches
 
 WINE_SOURCE_DIRECTORY = "wine-build-source"
 DXMT_SOURCE_DIRECTORY = "dxmt-source"
@@ -51,6 +53,8 @@ REQUIRED_DXMT_FILES = (
     "aarch64-windows/d3d10core.dll",
     "aarch64-windows/d3d11.dll",
     "aarch64-windows/dxgi.dll",
+    "aarch64-windows/nvapi64.dll",
+    "aarch64-windows/nvngx.dll",
     "aarch64-windows/winemetal.dll",
 )
 
@@ -234,6 +238,24 @@ def _clone_pinned(
     builder.run("git", "checkout", "--detach", commit, cwd=destination)
 
 
+def _apply_dxmt_patches(builder: Builder, lock: Lock, lane: Lane, source: Path) -> None:
+    """Reset the DXMT checkout to its pin and apply the lane's DXMT patches.
+
+    The reset keeps submodules and ignored files, so rebuilds stay incremental.
+    """
+
+    builder.run("git", "reset", "--hard", lane.sources["dxmt"].commit, cwd=source)
+    builder.run("git", "clean", "-fd", cwd=source)
+    patches = sorted(
+        (patch for patch in lane_patches(lock, lane.name) if patch.component == "dxmt"),
+        key=lambda patch: patch.number,
+    )
+    for patch in patches:
+        patch_path = ROOT / patch.files[lane.name].path
+        builder.run("git", "apply", "--check", patch_path, cwd=source)
+        builder.run("git", "apply", patch_path, cwd=source)
+
+
 def _sdk_path(builder: Builder) -> str:
     sdk = builder.capture("xcrun", "--show-sdk-path").strip()
     if not sdk:
@@ -305,7 +327,9 @@ def _build_minimal_wine(
     return build
 
 
-def build_dxmt_arm64(builder: Builder, target: Target, lane: Lane, root: Path) -> Path:
+def build_dxmt_arm64(
+    builder: Builder, lock: Lock, target: Target, lane: Lane, root: Path
+) -> Path:
     """Build the ARM64EC DXMT payload under `root` and return its install tree."""
 
     _prepare_toolchain(builder)
@@ -317,6 +341,7 @@ def build_dxmt_arm64(builder: Builder, target: Target, lane: Lane, root: Path) -
     source = root / DXMT_SOURCE_DIRECTORY
     _clone_pinned(builder, dxmt.repository, dxmt.commit, source)
     builder.run("git", "submodule", "update", "--init", "--recursive", cwd=source)
+    _apply_dxmt_patches(builder, lock, lane, source)
     install = build_dxmt(
         builder,
         target=target,

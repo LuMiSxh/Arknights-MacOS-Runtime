@@ -1,0 +1,1202 @@
+From ddbb9a38db5c2afc4a693f4df33280b34a609055 Mon Sep 17 00:00:00 2001
+From: LuMiSxh <76248448+LuMiSxh@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 15:14:26 +0100
+Subject: [PATCH 19/19] kk: MetalFX temporal scaler as a command, for DLSS
+ super resolution
+
+DLSS super resolution is mapped to MetalFX. For a Vulkan program the work has
+to be recorded in the program's own command buffer, which is KosmicKrisp's.
+The request arrives through vkCmdPushConstants() with a null layout and the
+stage flags 0x584D5746 ("FWMX"), and carries a 96-byte struct
+kk_metalfx_request: temporal upscale with MTL4FXTemporalScaler, or release of
+a feature's effect. Mesa's common vkCmdPushConstants() repacks the call into
+kk_CmdPushConstants2KHR(), which now looks for the marker before it uses the
+layout. Before, the marker's stage bits made the driver copy 96 bytes into the
+graphics push constants and Mesa's command recorder dereference the null
+layout.
+
+KosmicKrisp records every command a second time for replay. The recorder
+(vk_cmd_queue_gen.py, shared Mesa code) takes a reference on the layout of
+every recorded push constants call; it now skips VK_NULL_HANDLE, which
+VK_KHR_maintenance6 also allows there. With that a request in a command buffer
+that is submitted again, or in a secondary command buffer, is replayed like
+any other command.
+
+New vulkan/kk_cmd_metalfx.c and bridge/mtl_metalfx.{h,m} (stubs/mtl_metalfx.c).
+Effects are kept per device and per the caller's feature id, and made again
+when sizes, formats or creation flags change. The scaler is made for all of
+the colour texture. The part a frame uses (DLSS's render subrect, dynamic
+resolution) goes into inputContentWidth/Height and does not make the effect
+again. An output image that MetalFX cannot write (it needs private storage and
+a usage) gets the result through a texture of our own. Where MetalFX cannot do
+the work (no depth or motion, sizes or formats it refuses) the colour in use
+is scaled to all of the output with the driver's filtered blit, logged once.
+
+Metal 4 does not track hazards and MetalFX encodes its own passes. The driver
+ends its encoders, opens one that waits for every earlier queue stage, gives it
+one 4-byte copy so the wait is not dropped, and updates a fence there; the
+MetalFX object waits for and updates that fence, as do the driver's own copies
+around it. The next encoder starts with a barrier after every queue stage.
+
+Metal 4 command buffers do not retain what they use. Every object an encode
+records (the scaler, the texture of our own, the residency set, the fence, and
+2D views made of array textures) is handed back with a reference of its own,
+which the command buffer keeps until it is reset or destroyed. So an effect can
+be released while earlier work that uses it is on the GPU.
+
+VkPhysicalDeviceDriverProperties::driverInfo ends in ", AKMOCL MetalFX" only
+where MTL4FXTemporalScaler exists. nvngx.dll asks for it before it reports DLSS
+available.
+
+Based on FineWine's patch 0019 without frame interpolation, the spatial scaler
+and its per-effect retirement ring.
+---
+ src/kosmickrisp/bridge/meson.build          |   4 +-
+ src/kosmickrisp/bridge/mtl_bridge.h         |   1 +
+ src/kosmickrisp/bridge/mtl_metalfx.h        |  92 +++++
+ src/kosmickrisp/bridge/mtl_metalfx.m        | 365 ++++++++++++++++++++
+ src/kosmickrisp/bridge/stubs/mtl_metalfx.c  |  40 +++
+ src/kosmickrisp/vulkan/kk_cmd_buffer.c      |  18 +
+ src/kosmickrisp/vulkan/kk_cmd_buffer.h      |   4 +
+ src/kosmickrisp/vulkan/kk_cmd_metalfx.c     | 330 ++++++++++++++++++
+ src/kosmickrisp/vulkan/kk_cmd_metalfx.h     |  37 ++
+ src/kosmickrisp/vulkan/kk_device.c          |   6 +
+ src/kosmickrisp/vulkan/kk_device.h          |   6 +
+ src/kosmickrisp/vulkan/kk_physical_device.c |  10 +-
+ src/kosmickrisp/vulkan/meson.build          |   2 +
+ src/vulkan/util/vk_cmd_queue_gen.py         |   6 +-
+ 14 files changed, 918 insertions(+), 3 deletions(-)
+ create mode 100644 src/kosmickrisp/bridge/mtl_metalfx.h
+ create mode 100644 src/kosmickrisp/bridge/mtl_metalfx.m
+ create mode 100644 src/kosmickrisp/bridge/stubs/mtl_metalfx.c
+ create mode 100644 src/kosmickrisp/vulkan/kk_cmd_metalfx.c
+ create mode 100644 src/kosmickrisp/vulkan/kk_cmd_metalfx.h
+
+diff --git a/src/kosmickrisp/bridge/meson.build b/src/kosmickrisp/bridge/meson.build
+index 03ba43b4..42346782 100644
+--- a/src/kosmickrisp/bridge/meson.build
++++ b/src/kosmickrisp/bridge/meson.build
+@@ -19,6 +19,7 @@ if host_machine.system() == 'darwin'
+     'mtl_device.m',
+     'mtl_encoder.m',
+     'mtl_heap.m',
++    'mtl_metalfx.m',
+     'mtl_render_state.m',
+     'mtl_residency_set.m',
+     'mtl_sampler.m',
+@@ -37,6 +38,7 @@ else
+     'stubs/mtl_device.c',
+     'stubs/mtl_encoder.c',
+     'stubs/mtl_heap.c',
++    'stubs/mtl_metalfx.c',
+     'stubs/mtl_render_state.c',
+     'stubs/mtl_residency_set.c',
+     'stubs/mtl_sampler.c',
+@@ -54,7 +56,7 @@ mtl_bridge_dependencies = [
+ if host_machine.system() == 'darwin'
+   mtl_bridge_dependencies += dependency(
+     'appleframeworks',
+-    modules : ['Foundation']
++    modules : ['Foundation', 'MetalFX']
+   )
+ endif
+ 
+diff --git a/src/kosmickrisp/bridge/mtl_bridge.h b/src/kosmickrisp/bridge/mtl_bridge.h
+index 2e5f83e2..40321204 100644
+--- a/src/kosmickrisp/bridge/mtl_bridge.h
++++ b/src/kosmickrisp/bridge/mtl_bridge.h
+@@ -30,6 +30,7 @@
+ #include "mtl_encoder.h"
+ #include "mtl_format.h"
+ #include "mtl_heap.h"
++#include "mtl_metalfx.h"
+ #include "mtl_render_state.h"
+ #include "mtl_residency_set.h"
+ #include "mtl_sampler.h"
+diff --git a/src/kosmickrisp/bridge/mtl_metalfx.h b/src/kosmickrisp/bridge/mtl_metalfx.h
+new file mode 100644
+index 00000000..1a93ca2f
+--- /dev/null
++++ b/src/kosmickrisp/bridge/mtl_metalfx.h
+@@ -0,0 +1,92 @@
++/*
++ * Copyright 2026 FineWine contributors
++ * SPDX-License-Identifier: MIT
++ *
++ * The MetalFX temporal scaler encoded into a Metal 4 command buffer. This is
++ * what DLSS super resolution maps to.
++ *
++ * Metal 4 does not track hazards. mtl_metalfx_encode waits for `fence` before
++ * its first read and updates it after its last write, on every encoder it
++ * opens, MetalFX's own included (the effect's fence property). The caller
++ * updates the fence after the work the effect reads and makes whatever comes
++ * next wait for it, or for the queue.
++ *
++ * Metal 4 command buffers do not retain what they use. Every object of ours
++ * that an encode function records into a command buffer (the MetalFX object,
++ * textures and texture views of our own, residency sets, the fence) is handed
++ * back in `keep` with a reference of its own, which the caller drops when the
++ * command buffer is reset or destroyed, after the GPU has run it. So an effect
++ * can be made again, or let go of, while work recorded with it is still on the
++ * GPU.
++ */
++
++#ifndef MTL_METALFX_H
++#define MTL_METALFX_H 1
++
++#include "mtl_types.h"
++
++#include <stdbool.h>
++#include <stddef.h>
++#include <stdint.h>
++
++#define MTL_METALFX_KEEP_MAX 12
++
++struct mtl_metalfx_keep {
++   void *objects[MTL_METALFX_KEEP_MAX]; /* each holds a reference */
++   uint32_t count;
++};
++
++struct mtl_metalfx_args {
++   bool depth_reversed;
++   bool auto_exposure;
++   bool reset_history;
++   bool motion_at_output_size;
++   mtl_texture *color;
++   mtl_texture *depth;
++   mtl_texture *motion;
++   mtl_texture *exposure; /* optional */
++   mtl_texture *output;
++   /* The part of the colour in use this frame, from the top left corner; 0
++    * means all of it. It may change from frame to frame (dynamic resolution)
++    * without the effect being made again. */
++   uint32_t input_width;
++   uint32_t input_height;
++   float jitter_x, jitter_y;
++   float motion_scale_x, motion_scale_y; /* 0 means 1 */
++   float pre_exposure;                   /* 0 means 1 */
++};
++
++enum mtl_metalfx_result {
++   MTL_METALFX_ENCODED = 0, /* MetalFX did the work */
++   MTL_METALFX_UNAVAILABLE, /* MetalFX cannot (device, formats, missing
++                             * inputs); nothing encoded, the caller gives the
++                             * output a picture of its own */
++   MTL_METALFX_NOTHING,     /* nothing encoded */
++};
++
++/* What is kept between frames for one feature: the MetalFX object (made for
++ * the whole of the colour texture, so a changing input size does not make it
++ * again), a texture of our own when the output cannot be written by MetalFX,
++ * and a residency set for that texture. */
++struct mtl_metalfx_effect;
++
++bool mtl_metalfx_temporal_scaler_supported(mtl_device *device);
++
++struct mtl_metalfx_effect *mtl_metalfx_effect_create(void);
++void mtl_metalfx_effect_destroy(struct mtl_metalfx_effect *effect);
++
++/* On a refusal or a new effect, `message` says what happened. */
++enum mtl_metalfx_result
++mtl_metalfx_encode(struct mtl_metalfx_effect *effect, mtl_device *device,
++                   mtl_compiler *compiler, mtl_command_buffer *cmd_buf,
++                   mtl_fence *fence, const struct mtl_metalfx_args *args,
++                   struct mtl_metalfx_keep *keep, char *message,
++                   size_t message_size);
++
++/* Copies the top left corner of src into dst (same pixel format), for when
++ * the caller cannot scale. */
++void mtl_metalfx_copy(mtl_command_buffer *cmd_buf, mtl_fence *fence,
++                      mtl_texture *src, mtl_texture *dst,
++                      struct mtl_metalfx_keep *keep);
++
++#endif /* MTL_METALFX_H */
+diff --git a/src/kosmickrisp/bridge/mtl_metalfx.m b/src/kosmickrisp/bridge/mtl_metalfx.m
+new file mode 100644
+index 00000000..c244bf22
+--- /dev/null
++++ b/src/kosmickrisp/bridge/mtl_metalfx.m
+@@ -0,0 +1,365 @@
++/*
++ * Copyright 2026 FineWine contributors
++ * SPDX-License-Identifier: MIT
++ */
++
++#include "mtl_metalfx.h"
++
++#include <assert.h>
++#include <math.h>
++#include <stdio.h>
++#include <stdlib.h>
++
++#import <Metal/Metal.h>
++#import <MetalFX/MetalFX.h>
++
++/* Hands obj to the command buffer's caller with a reference of its own (see
++ * mtl_metalfx.h), once. */
++static void
++fx_keep(struct mtl_metalfx_keep *keep, id obj)
++{
++   if (!keep || !obj)
++      return;
++   for (uint32_t i = 0; i < keep->count; i++) {
++      if (keep->objects[i] == obj)
++         return;
++   }
++   assert(keep->count < MTL_METALFX_KEEP_MAX);
++   if (keep->count < MTL_METALFX_KEEP_MAX)
++      keep->objects[keep->count++] = [obj retain];
++}
++
++/* Copies one 2D texture into another in an encoder of its own, ordered by the
++ * fence. */
++static void
++fx_copy(id<MTL4CommandBuffer> cb, id<MTLFence> fence, id<MTLTexture> src,
++        id<MTLTexture> dst)
++{
++   id<MTL4ComputeCommandEncoder> enc = [cb computeCommandEncoder];
++   if (fence)
++      [enc waitForFence:fence beforeEncoderStages:MTLStageBlit];
++   [enc copyFromTexture:src
++            sourceSlice:0
++            sourceLevel:0
++           sourceOrigin:MTLOriginMake(0, 0, 0)
++             sourceSize:MTLSizeMake(MIN(src.width, dst.width),
++                                    MIN(src.height, dst.height), 1)
++              toTexture:dst
++       destinationSlice:0
++       destinationLevel:0
++      destinationOrigin:MTLOriginMake(0, 0, 0)];
++   if (fence)
++      [enc updateFence:fence afterEncoderStages:MTLStageBlit];
++   [enc endEncoding];
++}
++
++/* MetalFX takes 2D textures. A Vulkan image with one layer can still be a 2D
++ * array texture in KosmicKrisp (input attachments are), so such a texture is
++ * looked at through a 2D view of its first layer and level. The view is the
++ * command buffer's to keep (an autoreleased one would be gone before the GPU
++ * reads it). */
++static id<MTLTexture>
++fx_2d(id<MTLTexture> tex, struct mtl_metalfx_keep *keep)
++{
++   if (!tex || tex.textureType == MTLTextureType2D)
++      return tex;
++   if (tex.textureType != MTLTextureType2DArray)
++      return nil;
++   id<MTLTexture> view =
++      [[tex newTextureViewWithPixelFormat:tex.pixelFormat
++                              textureType:MTLTextureType2D
++                                   levels:NSMakeRange(0, 1)
++                                   slices:NSMakeRange(0, 1)] autorelease];
++   fx_keep(keep, view);
++   return view;
++}
++
++static id<MTLTexture>
++fx_new_texture(id<MTLDevice> dev, MTLPixelFormat format, NSUInteger width,
++               NSUInteger height, MTLTextureUsage usage)
++{
++   MTLTextureDescriptor *desc =
++      [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format
++                                                         width:width
++                                                        height:height
++                                                     mipmapped:NO];
++   desc.usage = usage | MTLTextureUsageShaderRead;
++   desc.storageMode = MTLStorageModePrivate;
++   return [dev newTextureWithDescriptor:desc];
++}
++
++bool
++mtl_metalfx_temporal_scaler_supported(mtl_device *device)
++{
++   @autoreleasepool {
++      return [MTLFXTemporalScalerDescriptor
++         supportsMetal4FX:(id<MTLDevice>)device];
++   }
++}
++
++struct mtl_metalfx_effect {
++   id<MTL4FXTemporalScaler> scaler;
++   id<MTLTexture> own_output; /* when the output lacks what MetalFX needs */
++   id<MTLResidencySet> residency;
++   /* The size the scaler was made for: all of the colour texture. The part in
++    * use each frame is not part of it. */
++   NSUInteger tex_w, tex_h, out_w, out_h;
++   MTLPixelFormat color_fmt, depth_fmt, motion_fmt, out_fmt;
++   bool auto_exposure, motion_at_output_size;
++   bool failed; /* MetalFX refused what it was last asked to make */
++   float max_scale; /* dynamic resolution; 0 when off */
++   uint32_t made;   /* how many times it was made, for the log */
++};
++
++/* Command buffers that recorded work with these hold references of their
++ * own (mtl_metalfx_keep), so they can go at once. */
++static void
++effect_clear(struct mtl_metalfx_effect *e)
++{
++   [e->scaler release];
++   [e->own_output release];
++   [e->residency release];
++   e->scaler = nil;
++   e->own_output = nil;
++   e->residency = nil;
++}
++
++struct mtl_metalfx_effect *
++mtl_metalfx_effect_create(void)
++{
++   return calloc(1, sizeof(struct mtl_metalfx_effect));
++}
++
++void
++mtl_metalfx_effect_destroy(struct mtl_metalfx_effect *effect)
++{
++   if (!effect)
++      return;
++   @autoreleasepool {
++      effect_clear(effect);
++   }
++   free(effect);
++}
++
++/* Textures of our own are not in the device's residency set. */
++static void
++effect_make_resident(struct mtl_metalfx_effect *e, id<MTLDevice> dev,
++                     id<MTLTexture> tex)
++{
++   if (!e->residency) {
++      MTLResidencySetDescriptor *desc =
++         [[MTLResidencySetDescriptor new] autorelease];
++      desc.label = @"AKMOCL MetalFX";
++      e->residency = [dev newResidencySetWithDescriptor:desc error:nil];
++      if (!e->residency)
++         return;
++   }
++   [e->residency addAllocation:tex];
++   [e->residency commit];
++}
++
++/* Makes the scaler for the whole of the colour texture, with dynamic
++ * resolution over the scales the device reports and without it if MetalFX
++ * refuses that. */
++static void
++effect_make_scaler(struct mtl_metalfx_effect *e, id<MTLDevice> dev,
++                   id<MTL4Compiler> compiler)
++{
++   MTLFXTemporalScalerDescriptor *desc =
++      [[MTLFXTemporalScalerDescriptor new] autorelease];
++   desc.colorTextureFormat = e->color_fmt;
++   desc.depthTextureFormat = e->depth_fmt;
++   desc.motionTextureFormat = e->motion_fmt;
++   desc.outputTextureFormat = e->out_fmt;
++   desc.inputWidth = e->tex_w;
++   desc.inputHeight = e->tex_h;
++   desc.outputWidth = e->out_w;
++   desc.outputHeight = e->out_h;
++   desc.autoExposureEnabled = e->auto_exposure;
++   desc.requiresSynchronousInitialization = YES;
++   if ([desc respondsToSelector:@selector(setOutputResolutionMotionVectorsEnabled:)])
++      [(id)desc setOutputResolutionMotionVectorsEnabled:e->motion_at_output_size];
++
++   float min_scale =
++      [MTLFXTemporalScalerDescriptor supportedInputContentMinScaleForDevice:dev];
++   float max_scale =
++      [MTLFXTemporalScalerDescriptor supportedInputContentMaxScaleForDevice:dev];
++   if (min_scale > 0.0f && max_scale >= min_scale) {
++      desc.inputContentPropertiesEnabled = YES;
++      desc.inputContentMinScale = min_scale;
++      desc.inputContentMaxScale = max_scale;
++      e->scaler = [desc newTemporalScalerWithDevice:dev compiler:compiler];
++      if (e->scaler)
++         e->max_scale = max_scale;
++   }
++   if (!e->scaler) {
++      desc.inputContentPropertiesEnabled = NO;
++      e->scaler = [desc newTemporalScalerWithDevice:dev compiler:compiler];
++   }
++}
++
++enum mtl_metalfx_result
++mtl_metalfx_encode(struct mtl_metalfx_effect *e, mtl_device *device,
++                   mtl_compiler *compiler, mtl_command_buffer *cmd_buf,
++                   mtl_fence *fence_handle, const struct mtl_metalfx_args *a,
++                   struct mtl_metalfx_keep *keep, char *message,
++                   size_t message_size)
++{
++   @autoreleasepool {
++      id<MTLDevice> dev = (id<MTLDevice>)device;
++      id<MTL4CommandBuffer> cb = (id<MTL4CommandBuffer>)cmd_buf;
++      id<MTLFence> fence = (id<MTLFence>)fence_handle;
++      id<MTLTexture> color = fx_2d((id<MTLTexture>)a->color, keep);
++      id<MTLTexture> depth = fx_2d((id<MTLTexture>)a->depth, keep);
++      id<MTLTexture> motion = fx_2d((id<MTLTexture>)a->motion, keep);
++      id<MTLTexture> exposure = fx_2d((id<MTLTexture>)a->exposure, keep);
++      id<MTLTexture> output = fx_2d((id<MTLTexture>)a->output, keep);
++
++      if (message_size)
++         message[0] = '\0';
++      if (!color || !output)
++         return MTL_METALFX_NOTHING;
++
++      /* Without MetalFX, or without what it needs, the caller gives the
++       * application a picture of its own. */
++      if (!depth || !motion || !mtl_metalfx_temporal_scaler_supported(device))
++         return MTL_METALFX_UNAVAILABLE;
++
++      bool reset = a->reset_history;
++
++      /* A new scaler whenever what it was made for changes. The part of the
++       * colour a frame uses (dynamic resolution, DLSS's render subrect) is
++       * given per frame, so a size that changes every frame neither makes the
++       * scaler again nor resets its history. */
++      bool same = e->tex_w == color.width && e->tex_h == color.height &&
++                  e->out_w == output.width && e->out_h == output.height &&
++                  e->color_fmt == color.pixelFormat &&
++                  e->depth_fmt == depth.pixelFormat &&
++                  e->motion_fmt == motion.pixelFormat &&
++                  e->out_fmt == output.pixelFormat &&
++                  e->auto_exposure == a->auto_exposure &&
++                  e->motion_at_output_size == a->motion_at_output_size;
++      if (!same || (!e->scaler && !e->failed)) {
++         effect_clear(e);
++         e->tex_w = color.width;
++         e->tex_h = color.height;
++         e->out_w = output.width;
++         e->out_h = output.height;
++         e->color_fmt = color.pixelFormat;
++         e->depth_fmt = depth.pixelFormat;
++         e->motion_fmt = motion.pixelFormat;
++         e->out_fmt = output.pixelFormat;
++         e->auto_exposure = a->auto_exposure;
++         e->motion_at_output_size = a->motion_at_output_size;
++         e->failed = false;
++         e->max_scale = 0.0f;
++         reset = true;
++
++         effect_make_scaler(e, dev, (id<MTL4Compiler>)compiler);
++         e->made++;
++         if (!e->scaler) {
++            e->failed = true;
++            if (message_size)
++               snprintf(message, message_size,
++                        "MetalFX could not make a temporal scaler for %lux%lu "
++                        "(formats %lu/%lu/%lu) to %lux%lu (format %lu)",
++                        (unsigned long)e->tex_w, (unsigned long)e->tex_h,
++                        (unsigned long)e->color_fmt,
++                        (unsigned long)e->depth_fmt,
++                        (unsigned long)e->motion_fmt, (unsigned long)e->out_w,
++                        (unsigned long)e->out_h, (unsigned long)e->out_fmt);
++         } else if (message_size) {
++            snprintf(message, message_size,
++                     "MetalFX made a temporal scaler for %lux%lu to %lux%lu "
++                     "(%u time%s for this feature%s)",
++                     (unsigned long)e->tex_w, (unsigned long)e->tex_h,
++                     (unsigned long)e->out_w, (unsigned long)e->out_h, e->made,
++                     e->made == 1 ? "" : "s",
++                     e->max_scale > 0.0f ? ", dynamic resolution" : "");
++         }
++      }
++      if (!e->scaler)
++         return MTL_METALFX_UNAVAILABLE;
++
++      /* The part of the colour this frame uses, within what the scaler was
++       * made for and, with dynamic resolution, no smaller than its largest
++       * scale allows. */
++      NSUInteger in_w = a->input_width ? MIN((NSUInteger)a->input_width, e->tex_w)
++                                       : e->tex_w;
++      NSUInteger in_h = a->input_height
++                           ? MIN((NSUInteger)a->input_height, e->tex_h)
++                           : e->tex_h;
++      if (e->max_scale > 0.0f) {
++         NSUInteger least_w = (NSUInteger)ceilf(e->out_w / e->max_scale);
++         NSUInteger least_h = (NSUInteger)ceilf(e->out_h / e->max_scale);
++         in_w = MAX(in_w, MIN(least_w, e->tex_w));
++         in_h = MAX(in_h, MIN(least_h, e->tex_h));
++      }
++
++      /* MetalFX writes its output with the usage it asks for, and only into
++       * private storage (Metal's validation stops at anything else). If the
++       * application's image is not like that (KosmicKrisp's images live in
++       * shared heaps), the result goes to a texture of our own and is copied
++       * across. */
++      MTLTextureUsage wanted = e->scaler.outputTextureUsage;
++      id<MTLTexture> target = output;
++      if ((output.usage & wanted) != wanted ||
++          output.storageMode != MTLStorageModePrivate) {
++         if (!e->own_output) {
++            e->own_output =
++               fx_new_texture(dev, e->out_fmt, e->out_w, e->out_h, wanted);
++            if (e->own_output)
++               effect_make_resident(e, dev, e->own_output);
++         }
++         if (!e->own_output)
++            return MTL_METALFX_UNAVAILABLE;
++         target = e->own_output;
++      }
++
++      fx_keep(keep, e->scaler);
++      fx_keep(keep, e->own_output);
++      fx_keep(keep, e->residency);
++      fx_keep(keep, fence);
++      if (e->residency)
++         [cb useResidencySet:e->residency];
++
++      id<MTL4FXTemporalScaler> scaler = e->scaler;
++      scaler.colorTexture = color;
++      scaler.depthTexture = depth;
++      scaler.motionTexture = motion;
++      scaler.exposureTexture = exposure;
++      scaler.outputTexture = target;
++      scaler.inputContentWidth = in_w;
++      scaler.inputContentHeight = in_h;
++      scaler.jitterOffsetX = a->jitter_x;
++      scaler.jitterOffsetY = a->jitter_y;
++      scaler.motionVectorScaleX =
++         a->motion_scale_x != 0.0f ? a->motion_scale_x : 1.0f;
++      scaler.motionVectorScaleY =
++         a->motion_scale_y != 0.0f ? a->motion_scale_y : 1.0f;
++      scaler.preExposure = a->pre_exposure != 0.0f ? a->pre_exposure : 1.0f;
++      scaler.depthReversed = a->depth_reversed;
++      scaler.reset = reset;
++      scaler.fence = fence;
++      [scaler encodeToCommandBuffer:cb];
++      if (target != output)
++         fx_copy(cb, fence, target, output);
++      return MTL_METALFX_ENCODED;
++   }
++}
++
++void
++mtl_metalfx_copy(mtl_command_buffer *cmd_buf, mtl_fence *fence_handle,
++                 mtl_texture *src_handle, mtl_texture *dst_handle,
++                 struct mtl_metalfx_keep *keep)
++{
++   @autoreleasepool {
++      id<MTLTexture> src = fx_2d((id<MTLTexture>)src_handle, keep);
++      id<MTLTexture> dst = fx_2d((id<MTLTexture>)dst_handle, keep);
++      if (!src || !dst || src.pixelFormat != dst.pixelFormat)
++         return;
++      fx_keep(keep, (id)fence_handle);
++      fx_copy((id<MTL4CommandBuffer>)cmd_buf, (id<MTLFence>)fence_handle, src,
++              dst);
++   }
++}
+diff --git a/src/kosmickrisp/bridge/stubs/mtl_metalfx.c b/src/kosmickrisp/bridge/stubs/mtl_metalfx.c
+new file mode 100644
+index 00000000..e04c7fe6
+--- /dev/null
++++ b/src/kosmickrisp/bridge/stubs/mtl_metalfx.c
+@@ -0,0 +1,40 @@
++/*
++ * Copyright 2026 FineWine contributors
++ * SPDX-License-Identifier: MIT
++ */
++
++#include "mtl_metalfx.h"
++
++bool
++mtl_metalfx_temporal_scaler_supported(mtl_device *device)
++{
++   return false;
++}
++
++struct mtl_metalfx_effect *
++mtl_metalfx_effect_create(void)
++{
++   return NULL;
++}
++
++void
++mtl_metalfx_effect_destroy(struct mtl_metalfx_effect *effect)
++{
++}
++
++enum mtl_metalfx_result
++mtl_metalfx_encode(struct mtl_metalfx_effect *effect, mtl_device *device,
++                   mtl_compiler *compiler, mtl_command_buffer *cmd_buf,
++                   mtl_fence *fence, const struct mtl_metalfx_args *args,
++                   struct mtl_metalfx_keep *keep, char *message,
++                   size_t message_size)
++{
++   return MTL_METALFX_UNAVAILABLE;
++}
++
++void
++mtl_metalfx_copy(mtl_command_buffer *cmd_buf, mtl_fence *fence,
++                 mtl_texture *src, mtl_texture *dst,
++                 struct mtl_metalfx_keep *keep)
++{
++}
+diff --git a/src/kosmickrisp/vulkan/kk_cmd_buffer.c b/src/kosmickrisp/vulkan/kk_cmd_buffer.c
+index 7865abf1..224f63ed 100644
+--- a/src/kosmickrisp/vulkan/kk_cmd_buffer.c
++++ b/src/kosmickrisp/vulkan/kk_cmd_buffer.c
+@@ -8,6 +8,7 @@
+ #include "kk_cmd_buffer.h"
+ 
+ #include "kk_buffer.h"
++#include "kk_cmd_metalfx.h"
+ #include "kk_cmd_pool.h"
+ #include "kk_descriptor_set_layout.h"
+ #include "kk_entrypoints.h"
+@@ -70,6 +71,12 @@ kk_cmd_release_resources(struct kk_device *dev, struct kk_cmd_buffer *cmd)
+    util_dynarray_clear(&cmd->post_render_writes);
+    util_dynarray_clear(&cmd->ts_resolves);
+    util_dynarray_clear(&cmd->ts_stage_map);
++
++   /* What MetalFX work recorded here used (kk_cmd_metalfx.c). The command
++    * buffer is reset or destroyed only once the GPU is done with it. */
++   util_dynarray_foreach(&cmd->metal_objects, void *, object)
++      mtl_release(*object);
++   util_dynarray_clear(&cmd->metal_objects);
+ }
+ 
+ /* The drawable texture is new on every acquire, so the shared residency set
+@@ -191,6 +198,7 @@ kk_destroy_cmd_buffer(struct vk_command_buffer *vk_cmd_buffer)
+    util_dynarray_fini(&cmd->post_render_writes);
+    util_dynarray_fini(&cmd->ts_resolves);
+    util_dynarray_fini(&cmd->ts_stage_map);
++   util_dynarray_fini(&cmd->metal_objects);
+ 
+    vk_free(&pool->vk.alloc, cmd);
+ }
+@@ -234,6 +242,7 @@ kk_create_cmd_buffer(struct vk_command_pool *vk_pool,
+    }
+ 
+    cmd->large_bos = UTIL_DYNARRAY_INIT;
++   cmd->metal_objects = UTIL_DYNARRAY_INIT;
+ 
+    cmd->vk.dynamic_graphics_state.vi = &cmd->state.gfx._dynamic_vi;
+    cmd->vk.dynamic_graphics_state.ms.sample_locations =
+@@ -941,6 +950,15 @@ kk_CmdPushConstants2KHR(VkCommandBuffer commandBuffer,
+ {
+    VK_FROM_HANDLE(kk_cmd_buffer, cmd, commandBuffer);
+ 
++   /* Not push constants but a MetalFX request; see kk_cmd_metalfx.c. Checked
++    * first, as there is no layout to use. */
++   if (pPushConstantsInfo->layout == VK_NULL_HANDLE &&
++       pPushConstantsInfo->stageFlags == KK_METALFX_MAGIC) {
++      kk_cmd_metalfx(cmd, pPushConstantsInfo->pValues,
++                     pPushConstantsInfo->size);
++      return;
++   }
++
+    if (pPushConstantsInfo->stageFlags & VK_SHADER_STAGE_ALL_GRAPHICS)
+       kk_push_constants(cmd, &cmd->state.gfx.descriptors, pPushConstantsInfo);
+ 
+diff --git a/src/kosmickrisp/vulkan/kk_cmd_buffer.h b/src/kosmickrisp/vulkan/kk_cmd_buffer.h
+index d3c9ace5..dadbba4c 100644
+--- a/src/kosmickrisp/vulkan/kk_cmd_buffer.h
++++ b/src/kosmickrisp/vulkan/kk_cmd_buffer.h
+@@ -291,6 +291,10 @@ struct kk_cmd_buffer {
+    /* Owned large BOs */
+    struct util_dynarray large_bos;
+ 
++   /* Metal objects (void *, a reference each) that MetalFX work recorded here
++    * uses; Metal 4 command buffers do not retain them. */
++   struct util_dynarray metal_objects;
++
+    /* Does the command buffer use the geometry heap? */
+    bool uses_heap;
+    /* Set at vkBeginCommandBuffer. One-time-submit buffers skip command
+diff --git a/src/kosmickrisp/vulkan/kk_cmd_metalfx.c b/src/kosmickrisp/vulkan/kk_cmd_metalfx.c
+new file mode 100644
+index 00000000..3754461a
+--- /dev/null
++++ b/src/kosmickrisp/vulkan/kk_cmd_metalfx.c
+@@ -0,0 +1,330 @@
++/*
++ * Copyright 2026 FineWine contributors
++ * SPDX-License-Identifier: MIT
++ *
++ * MetalFX's temporal scaler as a command in a Vulkan command buffer. This is
++ * what DLSS super resolution is mapped to. The program's NGX calls end up in
++ * nvngx.dll on the Windows side of Wine, and the work has to be recorded in
++ * the program's own command buffer, here. Wine's Vulkan layer only passes
++ * through functions Vulkan defines, so the request travels in one:
++ * vkCmdPushConstants() with a null layout and KK_METALFX_MAGIC as its stage
++ * flags carries a struct kk_metalfx_request instead of push constants.
++ */
++
++#include "kk_cmd_metalfx.h"
++
++#include "kk_bo.h"
++#include "kk_cmd_buffer.h"
++#include "kk_device.h"
++#include "kk_entrypoints.h"
++#include "kk_image.h"
++
++#include "kosmickrisp/bridge/mtl_bridge.h"
++
++#include "util/format/u_format.h"
++#include "util/hash_table.h"
++#include "util/log.h"
++#include "util/simple_mtx.h"
++#include "vk_format.h"
++
++#include <stddef.h>
++#include <string.h>
++
++enum {
++   KK_METALFX_TEMPORAL_UPSCALE = 1,
++   KK_METALFX_RELEASE = 2,
++};
++
++enum {
++   KK_METALFX_DEPTH_REVERSED = 1 << 0,
++   KK_METALFX_AUTO_EXPOSURE = 1 << 1,
++   KK_METALFX_RESET_HISTORY = 1 << 2,
++   KK_METALFX_MOTION_AT_OUTPUT_SIZE = 1 << 3,
++};
++
++/* Keep in step with struct akmocl_metalfx_request in the runtime's DXMT patch
++ * (patches/dxmt, src/nvngx/nvngx_vulkan.cpp). It only ever grows at the end,
++ * and `size` says how much of it the sender knows. Images are VkImage
++ * handles; zero means none. */
++struct kk_metalfx_request {
++   uint32_t size;
++   uint32_t operation;
++   uint32_t flags;
++   uint32_t reserved;
++   uint64_t feature;
++   uint64_t color;
++   uint64_t depth;
++   uint64_t motion;
++   uint64_t exposure;
++   uint64_t output;
++   uint32_t input_width;
++   uint32_t input_height;
++   float jitter_x;
++   float jitter_y;
++   float motion_scale_x;
++   float motion_scale_y;
++   float pre_exposure;
++   uint32_t reserved2;
++};
++static_assert(sizeof(struct kk_metalfx_request) == 96,
++              "the MetalFX request is 96 bytes");
++
++struct kk_metalfx {
++   simple_mtx_t lock;
++   struct hash_table_u64 *effects; /* feature -> struct mtl_metalfx_effect */
++   mtl_fence *fence;
++   bool fallback_logged;
++};
++
++void
++kk_cmd_keep_metal_objects(struct kk_cmd_buffer *cmd,
++                          struct mtl_metalfx_keep *keep)
++{
++   for (uint32_t i = 0; i < keep->count; i++)
++      util_dynarray_append(&cmd->metal_objects, keep->objects[i]);
++   keep->count = 0;
++}
++
++void
++kk_device_init_metalfx(struct kk_device *dev)
++{
++   if (!mtl_metalfx_temporal_scaler_supported(dev->mtl_handle))
++      return;
++
++   struct kk_metalfx *fx = calloc(1, sizeof(*fx));
++   if (!fx)
++      return;
++
++   fx->effects = _mesa_hash_table_u64_create(NULL);
++   fx->fence = mtl_new_fence(dev->mtl_handle);
++   if (!fx->effects || !fx->fence) {
++      if (fx->effects)
++         _mesa_hash_table_u64_destroy(fx->effects);
++      if (fx->fence)
++         mtl_release(fx->fence);
++      free(fx);
++      return;
++   }
++   simple_mtx_init(&fx->lock, mtx_plain);
++   dev->metalfx = fx;
++}
++
++void
++kk_device_finish_metalfx(struct kk_device *dev)
++{
++   struct kk_metalfx *fx = dev->metalfx;
++   if (!fx)
++      return;
++
++   /* Command buffers hold references to what they recorded with, so the
++    * effects can go while their work is still on the GPU. */
++   hash_table_u64_foreach(fx->effects, entry)
++      mtl_metalfx_effect_destroy(entry.data);
++   _mesa_hash_table_u64_destroy(fx->effects);
++   mtl_release(fx->fence);
++   simple_mtx_destroy(&fx->lock);
++   free(fx);
++   dev->metalfx = NULL;
++}
++
++static mtl_texture *
++kk_metalfx_texture(uint64_t handle)
++{
++   if (!handle)
++      return NULL;
++   VK_FROM_HANDLE(kk_image, image, (VkImage)(uintptr_t)handle);
++   return image->planes[0].mtl_handle;
++}
++
++/* MetalFX opens encoders of its own, which no barrier of ours reaches. Make
++ * one encoder wait for everything that came before on the queue, give it one
++ * small piece of work so the wait is not dropped (Metal drops barriers for
++ * stages that have no work), and have it update the fence that MetalFX waits
++ * for. cs_get_compute() also ends a render encoder and flushes barriers the
++ * application recorded. */
++static void
++kk_cmd_metalfx_fence_before(struct kk_cmd_buffer *cmd, mtl_fence *fence)
++{
++   struct kk_device *dev = kk_cmd_buffer_device(cmd);
++
++   mtl_compute_encoder *enc = cs_get_compute(cmd);
++   mtl_barrier_after_queue_stages(enc, kk_enabled_stages(dev), MTL_STAGE_BLIT,
++                                  MTL_VISIBILITY_OPTION_RESOURCE_ALIAS);
++   struct kk_ptr scratch = kk_pool_alloc(cmd, 8u, 4u);
++   if (scratch.buffer)
++      mtl_copy_from_buffer_to_buffer(enc, scratch.buffer, scratch.offset,
++                                     scratch.buffer, scratch.offset + 4u, 4u);
++   mtl_update_fence(enc, fence, MTL_STAGE_BLIT);
++   cs_end(cmd);
++}
++
++/* Whatever the command buffer does next waits for MetalFX's work: the next
++ * encoder starts with a barrier after every queue stage. */
++static void
++kk_cmd_metalfx_fence_after(struct kk_cmd_buffer *cmd)
++{
++   struct kk_device *dev = kk_cmd_buffer_device(cmd);
++
++   cmd->barrier.pending.after |= kk_enabled_stages(dev);
++   cmd->barrier.pending.before |= kk_enabled_stages(dev);
++}
++
++/* Where MetalFX cannot do the work (formats or sizes it refuses, no depth or
++ * motion given), the application still gets a picture of the right size: the
++ * part of the colour in use is scaled to all of the output with the driver's
++ * own filtered blit. An output that cannot be rendered to, or a colour that
++ * cannot be sampled, gets a plain copy of the top left corner. nvngx.dll
++ * cannot learn of this from the command buffer; it is logged once. */
++static void
++kk_cmd_metalfx_fallback(struct kk_cmd_buffer *cmd, struct kk_metalfx *fx,
++                        const struct kk_metalfx_request *rq,
++                        const struct mtl_metalfx_args *args,
++                        struct mtl_metalfx_keep *keep)
++{
++   VK_FROM_HANDLE(kk_image, src, (VkImage)(uintptr_t)rq->color);
++   VK_FROM_HANDLE(kk_image, dst, (VkImage)(uintptr_t)rq->output);
++
++   uint32_t src_w = src->vk.extent.width, src_h = src->vk.extent.height;
++   if (rq->input_width)
++      src_w = MIN2(rq->input_width, src_w);
++   if (rq->input_height)
++      src_h = MIN2(rq->input_height, src_h);
++
++   const enum pipe_format src_fmt = vk_format_to_pipe_format(src->vk.format);
++   const enum pipe_format dst_fmt = vk_format_to_pipe_format(dst->vk.format);
++   const bool blit = src->vk.samples == VK_SAMPLE_COUNT_1_BIT &&
++                     dst->vk.samples == VK_SAMPLE_COUNT_1_BIT &&
++                     (src->vk.usage & VK_IMAGE_USAGE_SAMPLED_BIT) &&
++                     (dst->vk.usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) &&
++                     !util_format_is_depth_or_stencil(src_fmt) &&
++                     !util_format_is_depth_or_stencil(dst_fmt) &&
++                     util_format_is_pure_integer(src_fmt) ==
++                        util_format_is_pure_integer(dst_fmt);
++
++   if (!fx->fallback_logged) {
++      fx->fallback_logged = true;
++      mesa_logw("AKMOCL: MetalFX cannot do this upscale (%s); the colour, "
++                "%ux%u, goes to the %ux%u output %s.",
++                !args->depth || !args->motion
++                   ? "no depth or motion given"
++                   : "it refused the sizes or formats",
++                src_w, src_h, dst->vk.extent.width, dst->vk.extent.height,
++                blit ? "through a filtered blit" : "as a plain copy");
++   }
++
++   /* The blit waits for everything recorded before it, and what comes after
++    * waits for the blit, as with MetalFX's own work. */
++   kk_cmd_metalfx_fence_after(cmd);
++   if (blit) {
++      const VkImageBlit2 region = {
++         .sType = VK_STRUCTURE_TYPE_IMAGE_BLIT_2,
++         .srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
++         .srcOffsets = {{0, 0, 0}, {(int32_t)src_w, (int32_t)src_h, 1}},
++         .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
++         .dstOffsets = {{0, 0, 0},
++                        {(int32_t)dst->vk.extent.width,
++                         (int32_t)dst->vk.extent.height, 1}},
++      };
++      const VkBlitImageInfo2 info = {
++         .sType = VK_STRUCTURE_TYPE_BLIT_IMAGE_INFO_2,
++         .srcImage = (VkImage)(uintptr_t)rq->color,
++         .srcImageLayout = VK_IMAGE_LAYOUT_GENERAL,
++         .dstImage = (VkImage)(uintptr_t)rq->output,
++         .dstImageLayout = VK_IMAGE_LAYOUT_GENERAL,
++         .regionCount = 1,
++         .pRegions = &region,
++         .filter = util_format_is_pure_integer(src_fmt) ? VK_FILTER_NEAREST
++                                                        : VK_FILTER_LINEAR,
++      };
++      kk_CmdBlitImage2(kk_cmd_buffer_to_handle(cmd), &info);
++   } else {
++      /* kk_cmd_metalfx_fence_before() updated the fence after everything
++       * recorded so far; the copy waits for it. */
++      mtl_metalfx_copy(cmd->metal.cmd_buf, fx->fence, args->color,
++                       args->output, keep);
++   }
++   kk_cmd_metalfx_fence_after(cmd);
++}
++
++/* Encodes one upscale with the effect of the request's feature, made on first
++ * use. The caller holds the lock. */
++static void
++kk_cmd_metalfx_upscale(struct kk_cmd_buffer *cmd, struct kk_metalfx *fx,
++                       const struct kk_metalfx_request *rq)
++{
++   struct kk_device *dev = kk_cmd_buffer_device(cmd);
++   const struct mtl_metalfx_args args = {
++      .depth_reversed = rq->flags & KK_METALFX_DEPTH_REVERSED,
++      .auto_exposure = rq->flags & KK_METALFX_AUTO_EXPOSURE,
++      .reset_history = rq->flags & KK_METALFX_RESET_HISTORY,
++      .motion_at_output_size = rq->flags & KK_METALFX_MOTION_AT_OUTPUT_SIZE,
++      .color = kk_metalfx_texture(rq->color),
++      .depth = kk_metalfx_texture(rq->depth),
++      .motion = kk_metalfx_texture(rq->motion),
++      .exposure = kk_metalfx_texture(rq->exposure),
++      .output = kk_metalfx_texture(rq->output),
++      .input_width = rq->input_width,
++      .input_height = rq->input_height,
++      .jitter_x = rq->jitter_x,
++      .jitter_y = rq->jitter_y,
++      .motion_scale_x = rq->motion_scale_x,
++      .motion_scale_y = rq->motion_scale_y,
++      .pre_exposure = rq->pre_exposure,
++   };
++   if (!args.color || !args.output)
++      return;
++
++   struct mtl_metalfx_effect *effect =
++      _mesa_hash_table_u64_search(fx->effects, rq->feature);
++   if (!effect) {
++      effect = mtl_metalfx_effect_create();
++      if (!effect)
++         return;
++      _mesa_hash_table_u64_insert(fx->effects, rq->feature, effect);
++   }
++
++   kk_cmd_metalfx_fence_before(cmd, fx->fence);
++
++   char message[256];
++   struct mtl_metalfx_keep keep = {0};
++   enum mtl_metalfx_result result =
++      mtl_metalfx_encode(effect, dev->mtl_handle, dev->mtl_compiler_handle,
++                         cmd->metal.cmd_buf, fx->fence, &args, &keep, message,
++                         sizeof(message));
++   if (message[0]) {
++      if (result == MTL_METALFX_ENCODED)
++         mesa_logi("AKMOCL: %s.", message);
++      else
++         mesa_logw("AKMOCL: %s.", message);
++   }
++   if (result == MTL_METALFX_ENCODED)
++      kk_cmd_metalfx_fence_after(cmd);
++   else if (result == MTL_METALFX_UNAVAILABLE)
++      kk_cmd_metalfx_fallback(cmd, fx, rq, &args, &keep);
++   kk_cmd_keep_metal_objects(cmd, &keep);
++}
++
++void
++kk_cmd_metalfx(struct kk_cmd_buffer *cmd, const void *data, uint32_t size)
++{
++   struct kk_metalfx *fx = kk_cmd_buffer_device(cmd)->metalfx;
++   struct kk_metalfx_request rq;
++
++   if (!fx || !data || size < 16u)
++      return;
++   memset(&rq, 0, sizeof(rq));
++   memcpy(&rq, data, MIN2((size_t)size, sizeof(rq)));
++
++   simple_mtx_lock(&fx->lock);
++   if (rq.operation == KK_METALFX_TEMPORAL_UPSCALE) {
++      kk_cmd_metalfx_upscale(cmd, fx, &rq);
++   } else if (rq.operation == KK_METALFX_RELEASE) {
++      struct mtl_metalfx_effect *effect =
++         _mesa_hash_table_u64_search(fx->effects, rq.feature);
++      if (effect) {
++         _mesa_hash_table_u64_remove(fx->effects, rq.feature);
++         mtl_metalfx_effect_destroy(effect);
++      }
++   }
++   simple_mtx_unlock(&fx->lock);
++}
+diff --git a/src/kosmickrisp/vulkan/kk_cmd_metalfx.h b/src/kosmickrisp/vulkan/kk_cmd_metalfx.h
+new file mode 100644
+index 00000000..3b1a2858
+--- /dev/null
++++ b/src/kosmickrisp/vulkan/kk_cmd_metalfx.h
+@@ -0,0 +1,37 @@
++/*
++ * Copyright 2026 FineWine contributors
++ * SPDX-License-Identifier: MIT
++ */
++
++#ifndef KK_CMD_METALFX_H
++#define KK_CMD_METALFX_H 1
++
++#include "kosmickrisp/bridge/mtl_types.h"
++
++#include <stdint.h>
++
++struct kk_cmd_buffer;
++struct kk_device;
++struct mtl_metalfx_keep;
++
++/* vkCmdPushConstants() with a null layout and these stage flags ("FWMX")
++ * carries a MetalFX request, not push constants. See kk_cmd_metalfx.c. */
++#define KK_METALFX_MAGIC 0x584D5746u
++
++/* The end of VkPhysicalDeviceDriverProperties::driverInfo on a device where
++ * the request is encoded with MetalFX's temporal scaler. The program that
++ * sends the request looks for it before it reports DLSS as available. */
++#define KK_METALFX_DRIVER_INFO_MARKER ", AKMOCL MetalFX"
++
++/* Records the request at this point of the command buffer. */
++void kk_cmd_metalfx(struct kk_cmd_buffer *cmd, const void *data, uint32_t size);
++
++/* Moves the references in keep (see mtl_metalfx.h) to the command buffer,
++ * which drops them when it is reset or destroyed. */
++void kk_cmd_keep_metal_objects(struct kk_cmd_buffer *cmd,
++                               struct mtl_metalfx_keep *keep);
++
++void kk_device_init_metalfx(struct kk_device *dev);
++void kk_device_finish_metalfx(struct kk_device *dev);
++
++#endif /* KK_CMD_METALFX_H */
+diff --git a/src/kosmickrisp/vulkan/kk_device.c b/src/kosmickrisp/vulkan/kk_device.c
+index 3266bd1d..53f732f9 100644
+--- a/src/kosmickrisp/vulkan/kk_device.c
++++ b/src/kosmickrisp/vulkan/kk_device.c
+@@ -6,6 +6,7 @@
+  */
+ 
+ #include "kk_device.h"
++#include "kk_cmd_metalfx.h"
+ 
+ #include "kk_buffer.h"
+ #include "kk_buffer_view.h"
+@@ -344,6 +345,8 @@ kk_CreateDevice(VkPhysicalDevice physicalDevice,
+       dev->gpu_capture_active = true;
+    }
+ 
++   kk_device_init_metalfx(dev);
++
+    *pDevice = kk_device_to_handle(dev);
+ 
+    return VK_SUCCESS;
+@@ -404,6 +407,9 @@ kk_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
+       dev->has_queue = false;
+    }
+ 
++   /* After the queue has finished its work */
++   kk_device_finish_metalfx(dev);
++
+    kk_bo_cache_fini(dev, &dev->bo_cache);
+ 
+    /* Release the residency sets last once all BOs are released. */
+diff --git a/src/kosmickrisp/vulkan/kk_device.h b/src/kosmickrisp/vulkan/kk_device.h
+index 080645d5..4b607755 100644
+--- a/src/kosmickrisp/vulkan/kk_device.h
++++ b/src/kosmickrisp/vulkan/kk_device.h
+@@ -96,6 +96,8 @@ struct kk_precompiled_cache {
+    struct kk_precompiled_shader shaders[LIBKK_NUM_PROGRAMS];
+ };
+ 
++struct kk_metalfx;
++
+ struct kk_device {
+    struct vk_device vk;
+ 
+@@ -127,6 +129,10 @@ struct kk_device {
+    util_once_flag heap_init_once;
+ 
+    bool gpu_capture_active;
++
++   /* MetalFX effects asked for by the application (kk_cmd_metalfx.c); NULL
++    * where MetalFX's temporal scaler does not run. */
++   struct kk_metalfx *metalfx;
+ };
+ 
+ VK_DEFINE_HANDLE_CASTS(kk_device, vk.base, VkDevice, VK_OBJECT_TYPE_DEVICE)
+diff --git a/src/kosmickrisp/vulkan/kk_physical_device.c b/src/kosmickrisp/vulkan/kk_physical_device.c
+index 44af0711..21ea376f 100644
+--- a/src/kosmickrisp/vulkan/kk_physical_device.c
++++ b/src/kosmickrisp/vulkan/kk_physical_device.c
+@@ -7,6 +7,7 @@
+ 
+ #include "kk_physical_device.h"
+ 
++#include "kk_cmd_metalfx.h"
+ #include "kk_debug.h"
+ #include "kk_entrypoints.h"
+ #include "kk_image.h"
+@@ -1036,8 +1037,15 @@ kk_get_device_properties(
+    memcpy(properties->driverUUID, instance->driver_build_sha, VK_UUID_SIZE);
+ 
+    snprintf(properties->driverName, VK_MAX_DRIVER_NAME_SIZE, "KosmicKrisp");
++   /* The marker tells nvngx.dll that this driver takes its MetalFX request
++    * (kk_cmd_metalfx.c); it asks before it reports DLSS as available. Only
++    * said where MetalFX's temporal scaler runs: on other GPUs the request
++    * would only get a scaled copy of the colour. */
+    snprintf(properties->driverInfo, VK_MAX_DRIVER_INFO_SIZE,
+-            "Mesa " PACKAGE_VERSION MESA_GIT_SHA1);
++            "Mesa " PACKAGE_VERSION MESA_GIT_SHA1 "%s",
++            mtl_metalfx_temporal_scaler_supported(pdev->mtl_dev_handle)
++               ? KK_METALFX_DRIVER_INFO_MARKER
++               : "");
+ }
+ 
+ static void
+diff --git a/src/kosmickrisp/vulkan/meson.build b/src/kosmickrisp/vulkan/meson.build
+index c1601d63..2bbb2f52 100644
+--- a/src/kosmickrisp/vulkan/meson.build
++++ b/src/kosmickrisp/vulkan/meson.build
+@@ -63,6 +63,8 @@ kk_files = files(
+   'kk_cmd_dispatch.c',
+   'kk_cmd_draw.c',
+   'kk_cmd_meta.c',
++  'kk_cmd_metalfx.c',
++  'kk_cmd_metalfx.h',
+   'kk_cmd_pool.h',
+   'kk_cmd_pool.c',
+   'kk_debug.h',
+diff --git a/src/vulkan/util/vk_cmd_queue_gen.py b/src/vulkan/util/vk_cmd_queue_gen.py
+index 5cb5e897..fabad34c 100644
+--- a/src/vulkan/util/vk_cmd_queue_gen.py
++++ b/src/vulkan/util/vk_cmd_queue_gen.py
+@@ -252,11 +252,15 @@ size_t vk_cmd_queue_type_sizes[] = {
+ };
+ 
+ /* From the application's perspective, the vk_cmd_queue_entry can outlive the
+- * layout. Take a reference.
++ * layout. Take a reference. A layout may be VK_NULL_HANDLE (push constants and
++ * push descriptors with VkPipelineLayoutCreateInfo chained, from
++ * VK_KHR_maintenance6), and then there is nothing to hold on to.
+  */
+ static inline void
+ enqueue_pipeline_layout(struct vk_cmd_queue *queue, VkPipelineLayout layout)
+ {
++   if (layout == VK_NULL_HANDLE)
++      return;
+    VK_FROM_HANDLE(vk_pipeline_layout, vklayout, layout);
+    vk_pipeline_layout_ref(vklayout);
+    util_dynarray_append(&queue->pipeline_layouts, vklayout);
+-- 
+2.54.0 (Apple Git-157)
+

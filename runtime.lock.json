@@ -143,7 +143,9 @@
           "libraries": [
             "d3d10core.dll",
             "d3d11.dll",
-            "dxgi.dll"
+            "dxgi.dll",
+            "nvapi64.dll",
+            "nvngx.dll"
           ]
         },
         "features": {
@@ -449,9 +451,95 @@
       "gate": null,
       "default": true,
       "files": {
+        "native-arm64": {
+          "path": "patches/dxmt/0001-dxmt-skip-release-present-statistics.patch",
+          "sha256": "fc833832a654154645cf5ebf58e1c5de1c6b6af2d9a7d5d4ceda890384285e04"
+        },
         "rosetta-x86_64": {
           "path": "patches/dxmt/0001-dxmt-skip-release-present-statistics.patch",
           "sha256": "fc833832a654154645cf5ebf58e1c5de1c6b6af2d9a7d5d4ceda890384285e04"
+        }
+      }
+    },
+    {
+      "number": 2,
+      "id": "dxmt-nvngx-vulkan",
+      "component": "dxmt",
+      "gate": null,
+      "default": true,
+      "files": {
+        "native-arm64": {
+          "path": "patches/dxmt/0002-nvngx-NGX-for-Vulkan-programs-DLSS-super-resolution-.patch",
+          "sha256": "4b839f9f037f3101c38cef4ca1f548335fb1db922c1a14a4c9f23fff868465c7"
+        }
+      }
+    },
+    {
+      "number": 3,
+      "id": "dxmt-winemetal-objective-c",
+      "component": "dxmt",
+      "gate": null,
+      "default": true,
+      "files": {
+        "native-arm64": {
+          "path": "patches/dxmt/0003-build-compile-the-native-winemetal-target-as-Objecti.patch",
+          "sha256": "a4b6f3272db65fc947eed1b8d3e5a4770e754c84d07b6477a16dd5a5a4aeaa6f"
+        }
+      }
+    },
+    {
+      "number": 4,
+      "id": "dxmt-winemetal-metal-view-refcount",
+      "component": "dxmt",
+      "gate": null,
+      "default": true,
+      "files": {
+        "native-arm64": {
+          "path": "patches/dxmt/0004-winemetal-keep-a-window-s-Metal-view-alive-until-its.patch",
+          "sha256": "3c6430aae16f25d012d887d739c01be2ed40654147566e663f928eb435d319f3"
+        }
+      }
+    },
+    {
+      "number": 5,
+      "id": "dxmt-nvapi-streamline-gpu",
+      "component": "dxmt",
+      "gate": null,
+      "default": true,
+      "files": {
+        "native-arm64": {
+          "path": "patches/dxmt/0005-nvapi-dxgi-nvngx-answer-Streamline-and-DLSS-G-driver.patch",
+          "sha256": "f0afb1f9fd1ffc7695c3dae366a5bb4c98b22614e18c741bc482da911eb089b7"
+        }
+      }
+    },
+    {
+      "number": 6,
+      "id": "dxmt-nvngx-frame-generation",
+      "component": "dxmt",
+      "gate": null,
+      "default": true,
+      "files": {
+        "native-arm64": {
+          "path": "patches/dxmt/0006-nvngx-DLSS-frame-generation-through-KosmicKrisp-s-Me.patch",
+          "sha256": "75a9567669ac924bd3198a4afc33cb6eb486bd36098e9753789ec38946d22d05"
+        }
+      }
+    },
+    {
+      "number": 7,
+      "id": "dxmt-winemetal-cache-display-description",
+      "component": "dxmt",
+      "gate": null,
+      "default": true,
+      "files": {
+        "native-arm64": {
+          "path": "patches/dxmt/0007-winemetal-cache-display-description-per-display-ID.patch",
+          "sha256": "71dccd87e883fd1aad80a7e3905ebc3fbdfe53ef7a02c88d765846d3ae5a3637"
+        },
+        "rosetta-x86_64": {
+          "path": "patches/dxmt/0007-winemetal-cache-display-description-per-display-ID.patch",
+          "sha256": "71dccd87e883fd1aad80a7e3905ebc3fbdfe53ef7a02c88d765846d3ae5a3637"
         }
       }
     },
@@ -686,6 +774,110 @@
         "native-arm64": {
           "path": "patches/kosmickrisp/0017-wsi-metal-make-the-surface-and-its-swapchains-keep-a.patch",
           "sha256": "1aa00eb419d9bbfadcb9f60e5f54fb70f95fe24a57a8a6ea08b2f01a7fc780b7"
+        }
+      }
+    },
+    {
+      "number": 18,
+      "id": "kk-report-configured-gpu",
+      "component": "mesa",
+      "gate": "LMISXH_AKMOCL_KK_GPU_VENDOR_ID",
+      "default": false,
+      "files": {
+        "native-arm64": {
+          "path": "patches/kosmickrisp/0018-kk-report-the-GPU-a-prefix-asks-for-except-to-vkd3d.patch",
+          "sha256": "8b9e20a414120e3c18130606c024328be8bbbb3c493e4b36126fc1ffbbe3a907"
+        }
+      }
+    },
+    {
+      "number": 19,
+      "id": "kk-metalfx-temporal-scaler",
+      "component": "mesa",
+      "gate": null,
+      "default": true,
+      "files": {
+        "native-arm64": {
+          "path": "patches/kosmickrisp/0019-kk-MetalFX-temporal-scaler-as-a-command-for-DLSS-sup.patch",
+          "sha256": "12066230f8fc3f86e03013b29435fa0e11ce48a51769101d5e2ef4d57ee5e10f"
+        }
+      }
+    },
+    {
+      "number": 20,
+      "id": "kk-streamline-extensions-and-queues",
+      "component": "mesa",
+      "gate": "LMISXH_AKMOCL_KK_GPU_VENDOR_ID",
+      "default": false,
+      "files": {
+        "native-arm64": {
+          "path": "patches/kosmickrisp/0020-kk-advertise-NVIDIA-Streamline-extensions-and-four-g.patch",
+          "sha256": "827c32caea0dc8f7978efcd505f1d5c7f82cef36e4159c83ab9e3a897b782083"
+        }
+      }
+    },
+    {
+      "number": 21,
+      "id": "kk-metalfx-frame-interpolator",
+      "component": "mesa",
+      "gate": "LMISXH_AKMOCL_KK_GPU_VENDOR_ID",
+      "default": false,
+      "files": {
+        "native-arm64": {
+          "path": "patches/kosmickrisp/0021-kk-MetalFX-frame-interpolator-as-a-command-for-DLSS-.patch",
+          "sha256": "a3d5a312eea075d5460be6e6d186a08155838e97e00e7f45c895ceee3486edc4"
+        }
+      }
+    },
+    {
+      "number": 22,
+      "id": "present-latency-ungated",
+      "component": "mesa",
+      "gate": null,
+      "default": true,
+      "files": {
+        "native-arm64": {
+          "path": "patches/kosmickrisp/0022-kk-count-a-present-as-in-flight-only-when-the-GPU-ca.patch",
+          "sha256": "83e0c06f54d385a7bde298c3ac639faf88f2f62be29c256904e3cbb488131568"
+        }
+      }
+    },
+    {
+      "number": 23,
+      "id": "present-latency-stall-breaker",
+      "component": "mesa",
+      "gate": null,
+      "default": true,
+      "files": {
+        "native-arm64": {
+          "path": "patches/kosmickrisp/0023-kk-stop-bounding-the-frames-in-flight-when-a-present.patch",
+          "sha256": "219907c4609e1c98075efaca35d6895fe2b5b3298b42ca94ac8af7a7fbb3bbfc"
+        }
+      }
+    },
+    {
+      "number": 24,
+      "id": "wsi-latest-present",
+      "component": "mesa",
+      "gate": null,
+      "default": true,
+      "files": {
+        "native-arm64": {
+          "path": "patches/kosmickrisp/0024-kk-wsi-take-drawables-at-present-and-show-the-latest.patch",
+          "sha256": "9efb84ecc69ff3571164509666517b67eb4e41e18d2b60955b2fdc47d2e677c1"
+        }
+      }
+    },
+    {
+      "number": 25,
+      "id": "metalfx-interpolation-edge-pass",
+      "component": "mesa",
+      "gate": null,
+      "default": true,
+      "files": {
+        "native-arm64": {
+          "path": "patches/kosmickrisp/0025-kk-reproject-the-screen-edges-of-an-interpolated-fra.patch",
+          "sha256": "880a2ef97b5f19189b6790269fb790b7eaccd37819510db7458dfb90fe0e9267"
         }
       }
     }
