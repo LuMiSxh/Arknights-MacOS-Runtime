@@ -1,0 +1,127 @@
+From 65729661f24438163f9a6ee3f79213d6fcb6fcdf Mon Sep 17 00:00:00 2001
+From: LuMiSxh <76248448+LuMiSxh@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 14:51:01 +0100
+Subject: [PATCH 15/17] kk: declare MSL values where they are defined, not all
+ at the top
+
+nir_to_msl declared every SSA value at the top of the entry point (float t5;) and assigned it later. A big D3D12 shader, DEATH STRANDING 2's largest fragment shader at 6.3 MB of MSL, then has 55,000 locals in one function. Metal's compiler turns each into an alloca, and SROA and the inliner spend most of the compile on them.
+
+A value is now declared where it is defined (float t5 = ...;) when every use is inside the control flow node (loop, if or function) its block is in. Dominance alone is not enough: a value set in a loop can be used after a break it dominates (seen with WaveMatch's ballot loop), and a value set in one branch can be used after the if when the other branch jumps away. Those values, texture handles and values without an MSL type are still declared at the top. A value whose ALU instruction gets a math_mode pragma, which needs a scope of its own, is declared just before that scope.
+
+On that shader upstream measured newLibraryWithSource 22 s -> 12 s and metal -O2 offline 19.9 s -> 9.3 s, with about 10% smaller MSL.
+
+Origin: FineWine (github.com/stoicswe/Endfield_FineWine, commit 59b13b0), patches/kosmickrisp/0041-kk-msl-values-are-declared-where-they-are-defined.patch, FineWine's own change; it applies here with one context line moved. Upstream tested it with tests/runtime/d3d12-dxil-draw.c through vkd3d-proton on KosmicKrisp. MIT licence, as Mesa.
+---
+ src/kosmickrisp/compiler/nir_to_msl.c | 65 +++++++++++++++++++++++++--
+ 1 file changed, 62 insertions(+), 3 deletions(-)
+
+diff --git a/src/kosmickrisp/compiler/nir_to_msl.c b/src/kosmickrisp/compiler/nir_to_msl.c
+index 68abbe4e..f6b40d0b 100644
+--- a/src/kosmickrisp/compiler/nir_to_msl.c
++++ b/src/kosmickrisp/compiler/nir_to_msl.c
+@@ -143,6 +143,56 @@ emit_local_vars(struct nir_to_msl_ctx *ctx, nir_shader *shader)
+    }
+ }
+ 
++/* An SSA value is declared where it is defined ("float t5 = ...;")
++ * instead of all at the top of the function. Metal's compiler handles tens of
++ * thousands of top-level locals badly: SROA and the inliner take most of the
++ * compile time, and big D3D12 shaders compile about twice as fast this way.
++ *
++ * Dominance alone does not keep the uses in the C scope of the definition: a
++ * value set in a loop can be used after the loop when the loop ends with a
++ * break the value dominates, and a value set in one branch of an if can be used
++ * after the if when the other branch jumps away. So a value is declared at its
++ * definition only when every use is inside the control flow node its block is
++ * in (the loop, the if, or the function). Textures and values without an MSL
++ * type keep the old way.
++ */
++static bool
++cf_node_is_inside(nir_cf_node *node, nir_cf_node *scope)
++{
++   for (; node; node = node->parent) {
++      if (node == scope)
++         return true;
++   }
++   return false;
++}
++
++static bool
++def_declared_at_definition(struct nir_to_msl_ctx *ctx, nir_def *def)
++{
++   if (msl_def_is_texture(ctx, def) ||
++       msl_type_for_def(ctx->types, def) == NULL)
++      return false;
++   nir_cf_node *scope = nir_def_block(def)->cf_node.parent;
++   nir_foreach_use_including_if(src, def) {
++      nir_cf_node *at = nir_src_is_if(src)
++                           ? &nir_src_use_if(src)->cf_node
++                           : &nir_src_use_instr(src)->block->cf_node;
++      if (!cf_node_is_inside(at, scope))
++         return false;
++   }
++   return true;
++}
++
++static void
++def_start(struct nir_to_msl_ctx *ctx, nir_def *def)
++{
++   if (def_declared_at_definition(ctx, def)) {
++      P_IND(ctx, "%s t%u = ", msl_type_for_def(ctx->types, def), def->index);
++   } else {
++      P_IND(ctx, "t%u = ", def->index);
++   }
++}
++
+ static bool
+ is_register(nir_def *def)
+ {
+@@ -1191,7 +1241,7 @@ intrinsic_to_msl(struct nir_to_msl_ctx *ctx, nir_intrinsic_instr *instr)
+       atomic_device_fence_modes(instr);
+    device_fence_to_msl(ctx, atomic_fence_modes);
+    if (instrinsic_needs_dest_type(instr)) {
+-      P_IND(ctx, "t%d = ", instr->def.index);
++      def_start(ctx, &instr->def);
+    }
+    switch (instr->intrinsic) {
+    case nir_intrinsic_decl_reg: {
+@@ -1913,7 +1963,7 @@ tex_to_msl(struct nir_to_msl_ctx *ctx, nir_tex_instr *tex)
+    // Projectors have to be lowered away to regular arithmetic
+    assert(!nir_tex_get_src(tex, nir_tex_src_projector));
+ 
+-   P_IND(ctx, "t%d = ", tex->def.index);
++   def_start(ctx, &tex->def);
+ 
+    switch (tex->op) {
+    case nir_texop_tex:
+@@ -2186,10 +2236,17 @@ instr_to_msl(struct nir_to_msl_ctx *ctx, nir_instr *instr)
+       nir_alu_instr *alu = nir_instr_as_alu(instr);
+       const char *math_mode = alu_fp_math_mode_pragma(ctx, alu);
+       if (math_mode) {
++         /* The pragma needs a scope of its own, so the value is declared
++          * just before it. */
++         if (def_declared_at_definition(ctx, &alu->def))
++            P_IND(ctx, "%s t%u;\n", msl_type_for_def(ctx->types, &alu->def),
++                  alu->def.index);
+          P_IND(ctx, "{\n");
+          P_IND(ctx, "#pragma METAL fp math_mode(%s)\n", math_mode);
++         P_IND(ctx, "t%d = ", alu->def.index);
++      } else {
++         def_start(ctx, &alu->def);
+       }
+-      P_IND(ctx, "t%d = ", alu->def.index);
+       alu_to_msl(ctx, alu);
+       P(ctx, ";\n");
+       if (math_mode)
+@@ -2546,6 +2603,8 @@ predeclare_ssa_values(struct nir_to_msl_ctx *ctx, nir_function_impl *impl)
+          default:
+             continue;
+          }
++         if (def_declared_at_definition(ctx, def))
++            continue;
+          if (msl_def_is_texture(ctx, def)) {
+             P_INDENT(ctx);
+             msl_emit_texture_type(ctx, nir_instr_as_intrinsic(instr));
+-- 
+2.54.0 (Apple Git-157)
+

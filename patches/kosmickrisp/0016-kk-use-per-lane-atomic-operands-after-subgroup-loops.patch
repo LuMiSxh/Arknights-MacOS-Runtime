@@ -1,0 +1,397 @@
+From 5d3cde8cf500d5df802da67d12c3fd0adead2cf6 Mon Sep 17 00:00:00 2001
+From: LuMiSxh <76248448+LuMiSxh@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 14:51:50 +0100
+Subject: [PATCH 16/17] kk: use per-lane atomic operands after subgroup loops
+ (KK_WORKAROUND_21)
+
+Two Metal compiler problems with loops that contain subgroup operations, found while looking for the cause of Control Resonant's minute-long command buffers (macOS 27.3 26C5047e, M3).
+
+1. When a loop contains a subgroup operation and lanes leave it in different iterations, an atomic whose value is the loop's counter is combined across the SIMD-group as if every lane had the same value: every lane adds (maxes, ors) one lane's value. Pure Metal shows it without KosmicKrisp: after a simd_broadcast_first waterfall loop, atomic add gives 262144 instead of 759691 and atomic max 1 instead of 5, on device and threadgroup memory, after the loop and inside its break branch. Values computed further from the counter and min, xor, and, exchange and compare-exchange were correct in the shapes tried. Passing the value through simd_shuffle(value, own lane) fixes every case. A new NIR pass (msl_nir_subgroup_loops.c, run at the start of kk_compile_msl) finds the first loop with a subgroup operation (with KK_WORKAROUND_9 in effect, any loop) and from the start of the outermost loop around it gives every buffer, shared and image atomic its value and compare value through shuffle(value, subgroup_invocation) when the value is divergent or computed inside a loop. 64-bit values are shuffled as two 32-bit halves. Shaders without such a loop and uniform values from outside loops are left alone. Only compute and fragment shaders run it, the stages with subgroup operations.
+
+2. A subgroup operation in a branch that ends in a break runs after the loop for every lane (the ballot returns every lane), as KK_WORKAROUND_9 describes for maximal-reconvergence shaders. It happens in ordinary shaders too. Such breaks now get KK_WORKAROUND_9's always-true condition in every shader, but only breaks whose own branches (the ifs between the break and its loop) hold a subgroup operation.
+
+MESA_KK_DISABLE_WORKAROUNDS=21 turns both parts off. docs/drivers/kosmickrisp/workarounds.rst has the entry. Upstream confirmed the pass with Metal probes and a GPU-culling-like compaction test (fails without, passes with); it was not checked on Control Resonant itself, on other Apple GPUs, or with the Vulkan CTS.
+
+Origin: FineWine (github.com/stoicswe/Endfield_FineWine, commit 59b13b0), patches/kosmickrisp/0027-kk-per-lane-atomic-operands-after-subgroup-loops.patch, FineWine's own workaround. Adapted: the FW_KK_ATOMIC_WA switch is dropped, and the pass runs without their 64-bit atomic lowering (0009), which this series does not carry, so that lowering's lock loops need no exception. MIT licence, as Mesa.
+---
+ docs/drivers/kosmickrisp/workarounds.rst      |  51 +++++
+ src/kosmickrisp/compiler/meson.build          |   1 +
+ .../compiler/msl_nir_subgroup_loops.c         | 213 ++++++++++++++++++
+ src/kosmickrisp/compiler/nir_to_msl.c         |  22 +-
+ src/kosmickrisp/compiler/nir_to_msl.h         |   5 +
+ src/kosmickrisp/vulkan/kk_shader.c            |   9 +
+ 6 files changed, 298 insertions(+), 3 deletions(-)
+ create mode 100644 src/kosmickrisp/compiler/msl_nir_subgroup_loops.c
+
+diff --git a/docs/drivers/kosmickrisp/workarounds.rst b/docs/drivers/kosmickrisp/workarounds.rst
+index e59d5924..87ae9185 100644
+--- a/docs/drivers/kosmickrisp/workarounds.rst
++++ b/docs/drivers/kosmickrisp/workarounds.rst
+@@ -49,6 +49,57 @@ info on what was updated.
+ Workarounds
+ ===========
+ 
++KK_WORKAROUND_21
++----------------
++| macOS version: 27.3 (26C5047e), found on an M3
++| Metal ticket: Unreported
++| Metal ticket status:
++| CTS test failure: None known; found with Control Resonant and pure Metal tests
++| Comments:
++
++Two Metal compiler problems with loops that contain subgroup (SIMD-group)
++operations.
++
++1. An atomic whose value is the loop counter of such a loop is combined across
++the SIMD-group as if every lane had the same value, so every lane adds (or
++maxes, ors...) the value of one lane. The lanes left the loop in different
++iterations, so the value is not the same. Seen with ``atomic_fetch_add``,
++``atomic_fetch_sub``, ``atomic_fetch_max`` (signed and unsigned),
++``atomic_fetch_or`` on device and threadgroup memory, after the loop and in
++the loop's break branch, in pure Metal too:
++
++.. code-block:: c
++
++   uint it = 0;
++   while (true) {
++      uint f = simd_broadcast_first(key);
++      it++;
++      if (key == f)
++         break;
++   }
++   atomic_fetch_add_explicit(&o[0], it, memory_order_relaxed); /* wrong */
++
++The same value computed further (``it * 3``) was combined correctly, but the
++workaround does not rely on that. In shaders with such a loop (or, when
++KK_WORKAROUND_9 applies, any loop), every atomic from the start of the
++outermost loop around it onwards gets its value (and its compare value)
++through ``simd_shuffle(value, own lane)`` when the value is divergent or
++computed inside a loop. Values that are uniform and computed outside loops are
++left alone.
++
++2. A subgroup operation in a branch that ends in a ``break`` is run after the
++loop by every lane (the ballot returns every lane), as KK_WORKAROUND_9
++describes, also in shaders that do not ask for maximal reconvergence. A
++waterfall loop that counts with a ballot in its break branch over-counts and
++writes compacted lists past their end. Such breaks get KK_WORKAROUND_9's
++always-true condition. Only breaks whose own branches hold a subgroup
++operation get it: given to every break of a loop with a subgroup operation it
++also reached the lock loops of the 64-bit atomic lowering, and a shader with
++64-bit atomics then did not finish.
++
++| Log:
++| 2026-12-08: Workaround implemented
++
+ KK_WORKAROUND_20
+ ----------------
+ | macOS version: 26
+diff --git a/src/kosmickrisp/compiler/meson.build b/src/kosmickrisp/compiler/meson.build
+index 91cb3f9d..7a7281b0 100644
+--- a/src/kosmickrisp/compiler/meson.build
++++ b/src/kosmickrisp/compiler/meson.build
+@@ -10,6 +10,7 @@ libmsl_compiler_files = files(
+     'msl_nir_lower_common.c',
+     'msl_nir_lower_input_attachments.c',
+     'msl_nir_lower_subgroups.c',
++    'msl_nir_subgroup_loops.c',
+ )
+ 
+ msl_nir_algebraic_c = custom_target(
+diff --git a/src/kosmickrisp/compiler/msl_nir_subgroup_loops.c b/src/kosmickrisp/compiler/msl_nir_subgroup_loops.c
+new file mode 100644
+index 00000000..ff0f1c35
+--- /dev/null
++++ b/src/kosmickrisp/compiler/msl_nir_subgroup_loops.c
+@@ -0,0 +1,213 @@
++/*
++ * Copyright 2026 FineWine contributors
++ * SPDX-License-Identifier: MIT
++ */
++
++#include "msl_private.h"
++#include "nir_to_msl.h"
++#include "nir.h"
++#include "nir_builder.h"
++
++/* KK_WORKAROUND_21 */
++
++static bool
++intrinsic_is_subgroup_op(nir_intrinsic_op op)
++{
++   switch (op) {
++   case nir_intrinsic_ballot:
++   case nir_intrinsic_ballot_bitfield_extract:
++   case nir_intrinsic_ballot_bit_count_reduce:
++   case nir_intrinsic_ballot_bit_count_inclusive:
++   case nir_intrinsic_ballot_bit_count_exclusive:
++   case nir_intrinsic_ballot_find_lsb:
++   case nir_intrinsic_ballot_find_msb:
++   case nir_intrinsic_inverse_ballot:
++   case nir_intrinsic_elect:
++   case nir_intrinsic_first_invocation:
++   case nir_intrinsic_last_invocation:
++   case nir_intrinsic_read_invocation:
++   case nir_intrinsic_read_first_invocation:
++   case nir_intrinsic_reduce:
++   case nir_intrinsic_inclusive_scan:
++   case nir_intrinsic_exclusive_scan:
++   case nir_intrinsic_shuffle:
++   case nir_intrinsic_shuffle_xor:
++   case nir_intrinsic_shuffle_up:
++   case nir_intrinsic_shuffle_down:
++   case nir_intrinsic_rotate:
++   case nir_intrinsic_vote_any:
++   case nir_intrinsic_vote_all:
++   case nir_intrinsic_vote_feq:
++   case nir_intrinsic_vote_ieq:
++   case nir_intrinsic_quad_broadcast:
++   case nir_intrinsic_quad_swap_horizontal:
++   case nir_intrinsic_quad_swap_vertical:
++   case nir_intrinsic_quad_swap_diagonal:
++   case nir_intrinsic_quad_vote_any:
++   case nir_intrinsic_quad_vote_all:
++      return true;
++   default:
++      return false;
++   }
++}
++
++bool
++msl_cf_node_has_subgroup_op(nir_cf_node *node)
++{
++   nir_foreach_block_in_cf_node(block, node) {
++      nir_foreach_instr(instr, block) {
++         if (instr->type == nir_instr_type_intrinsic &&
++             intrinsic_is_subgroup_op(nir_instr_as_intrinsic(instr)->intrinsic))
++            return true;
++      }
++   }
++   return false;
++}
++
++/* Index of the first block of the outermost loop around a loop that
++ * qualifies. Every block from there on is inside or after such a loop.
++ */
++static void
++find_first_subgroup_loop(struct exec_list *cf_list, nir_loop *outermost,
++                         bool all_loops, unsigned *first)
++{
++   foreach_list_typed(nir_cf_node, node, node, cf_list) {
++      switch (node->type) {
++      case nir_cf_node_if: {
++         nir_if *nif = nir_cf_node_as_if(node);
++         find_first_subgroup_loop(&nif->then_list, outermost, all_loops, first);
++         find_first_subgroup_loop(&nif->else_list, outermost, all_loops, first);
++         break;
++      }
++      case nir_cf_node_loop: {
++         nir_loop *loop = nir_cf_node_as_loop(node);
++         nir_loop *outer = outermost ? outermost : loop;
++         if (all_loops || msl_cf_node_has_subgroup_op(&loop->cf_node)) {
++            *first = MIN2(*first, nir_loop_first_block(outer)->index);
++            /* Nothing nested can start earlier. */
++            break;
++         }
++         find_first_subgroup_loop(&loop->body, outer, all_loops, first);
++         break;
++      }
++      default:
++         break;
++      }
++   }
++}
++
++/* Sources holding the per-lane value an atomic combines into memory. */
++static unsigned
++atomic_value_srcs(nir_intrinsic_instr *intr, unsigned srcs[2])
++{
++   switch (intr->intrinsic) {
++   case nir_intrinsic_global_atomic:
++   case nir_intrinsic_shared_atomic:
++   case nir_intrinsic_deref_atomic:
++      srcs[0] = 1;
++      return 1;
++   case nir_intrinsic_global_atomic_swap:
++   case nir_intrinsic_shared_atomic_swap:
++   case nir_intrinsic_deref_atomic_swap:
++      srcs[0] = 1;
++      srcs[1] = 2;
++      return 2;
++   case nir_intrinsic_ssbo_atomic:
++      srcs[0] = 2;
++      return 1;
++   case nir_intrinsic_ssbo_atomic_swap:
++      srcs[0] = 2;
++      srcs[1] = 3;
++      return 2;
++   case nir_intrinsic_bindless_image_atomic:
++   case nir_intrinsic_image_atomic:
++   case nir_intrinsic_image_deref_atomic:
++      srcs[0] = 3;
++      return 1;
++   case nir_intrinsic_bindless_image_atomic_swap:
++   case nir_intrinsic_image_atomic_swap:
++   case nir_intrinsic_image_deref_atomic_swap:
++      srcs[0] = 3;
++      srcs[1] = 4;
++      return 2;
++   default:
++      return 0;
++   }
++}
++
++static bool
++def_is_in_loop(nir_def *def)
++{
++   for (nir_cf_node *n = &nir_def_block(def)->cf_node; n; n = n->parent) {
++      if (n->type == nir_cf_node_loop)
++         return true;
++   }
++   return false;
++}
++
++static nir_def *
++lane_identity(nir_builder *b, nir_def *v, nir_def *lane)
++{
++   if (v->bit_size == 64) {
++      nir_def *lo = nir_shuffle(b, nir_unpack_64_2x32_split_x(b, v), lane);
++      nir_def *hi = nir_shuffle(b, nir_unpack_64_2x32_split_y(b, v), lane);
++      return nir_pack_64_2x32_split(b, lo, hi);
++   }
++   return nir_shuffle(b, v, lane);
++}
++
++/* Apple's Metal compiler combines an atomic across the simdgroup when it
++ * believes the value is the same in every lane. After a loop with subgroup
++ * operations it believes that of values the loop computed, although lanes
++ * left the loop in different iterations, so every lane then adds (or maxes,
++ * ors...) the value of one lane. Passing the value through
++ * simd_shuffle(v, own lane) hides where it came from.
++ */
++bool
++msl_nir_lane_atomic_values_after_subgroup_loops(nir_shader *nir,
++                                                bool all_loops)
++{
++   if (nir->info.stage != MESA_SHADER_COMPUTE &&
++       nir->info.stage != MESA_SHADER_FRAGMENT)
++      return false;
++
++   bool progress = false;
++   nir_foreach_function_impl(impl, nir) {
++      nir_index_blocks(impl);
++      unsigned first = UINT_MAX;
++      find_first_subgroup_loop(&impl->body, NULL, all_loops, &first);
++      if (first == UINT_MAX) {
++         nir_no_progress(impl);
++         continue;
++      }
++
++      nir_divergence_analysis_impl(impl, nir->options->divergence_analysis_options);
++
++      nir_builder b = nir_builder_create(impl);
++      bool impl_progress = false;
++      nir_foreach_block(block, impl) {
++         if (block->index < first)
++            continue;
++         nir_foreach_instr(instr, block) {
++            if (instr->type != nir_instr_type_intrinsic)
++               continue;
++            nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
++            unsigned srcs[2];
++            unsigned count = atomic_value_srcs(intr, srcs);
++            for (unsigned i = 0; i < count; i++) {
++               nir_src *src = &intr->src[srcs[i]];
++               nir_def *v = src->ssa;
++               if (nir_src_is_const(*src) || v->bit_size < 32 ||
++                   (!nir_src_is_divergent(src) && !def_is_in_loop(v)))
++                  continue;
++               b.cursor = nir_before_instr(instr);
++               nir_def *lane = nir_load_subgroup_invocation(&b);
++               nir_src_rewrite(src, lane_identity(&b, v, lane));
++               impl_progress = true;
++            }
++         }
++      }
++      progress |= nir_progress(impl_progress, impl, nir_metadata_control_flow);
++   }
++   return progress;
++}
+diff --git a/src/kosmickrisp/compiler/nir_to_msl.c b/src/kosmickrisp/compiler/nir_to_msl.c
+index f6b40d0b..84a78537 100644
+--- a/src/kosmickrisp/compiler/nir_to_msl.c
++++ b/src/kosmickrisp/compiler/nir_to_msl.c
+@@ -2160,6 +2160,20 @@ tex_to_msl(struct nir_to_msl_ctx *ctx, nir_tex_instr *tex)
+    }
+ }
+ 
++/* KK_WORKAROUND_21: a subgroup operation in the branches that lead to this
++ * break (between it and its loop).
++ */
++static bool
++break_branch_has_subgroup_op(nir_jump_instr *jump)
++{
++   for (nir_cf_node *node = jump->instr.block->cf_node.parent;
++        node && node->type == nir_cf_node_if; node = node->parent) {
++      if (msl_cf_node_has_subgroup_op(node))
++         return true;
++   }
++   return false;
++}
++
+ static void
+ jump_instr_to_msl(struct nir_to_msl_ctx *ctx, nir_jump_instr *jump)
+ {
+@@ -2170,9 +2184,11 @@ jump_instr_to_msl(struct nir_to_msl_ctx *ctx, nir_jump_instr *jump)
+       assert(!"Unimplemented");
+       break;
+    case nir_jump_break:
+-      /* KK_WORKAROUND_9 */
+-      if (!ctx->shader->info.maximally_reconverges ||
+-          (ctx->disabled_workarounds & BITFIELD64_BIT(9))) {
++      /* KK_WORKAROUND_9, KK_WORKAROUND_21 */
++      if ((!ctx->shader->info.maximally_reconverges ||
++           (ctx->disabled_workarounds & BITFIELD64_BIT(9))) &&
++          ((ctx->disabled_workarounds & BITFIELD64_BIT(21)) ||
++           !break_branch_has_subgroup_op(jump))) {
+          P_IND(ctx, "break;\n");
+       } else {
+          P_IND(ctx, "if ((ulong)simd_active_threads_mask()) break;\n");
+diff --git a/src/kosmickrisp/compiler/nir_to_msl.h b/src/kosmickrisp/compiler/nir_to_msl.h
+index d4f63b50..454fc6b1 100644
+--- a/src/kosmickrisp/compiler/nir_to_msl.h
++++ b/src/kosmickrisp/compiler/nir_to_msl.h
+@@ -40,6 +40,11 @@ void msl_preprocess_nir(struct nir_shader *nir);
+ void msl_preprocess_nir_workarounds(struct nir_shader *nir,
+                                     uint64_t disabled_workarounds);
+ 
++/* KK_WORKAROUND_21 */
++bool msl_cf_node_has_subgroup_op(nir_cf_node *node);
++bool msl_nir_lane_atomic_values_after_subgroup_loops(nir_shader *nir,
++                                                     bool all_loops);
++
+ enum msl_tex_access_flag {
+    MSL_ACCESS_SAMPLE = 0,
+    MSL_ACCESS_READ,
+diff --git a/src/kosmickrisp/vulkan/kk_shader.c b/src/kosmickrisp/vulkan/kk_shader.c
+index cfd3b4c9..da9405b5 100644
+--- a/src/kosmickrisp/vulkan/kk_shader.c
++++ b/src/kosmickrisp/vulkan/kk_shader.c
+@@ -1011,6 +1011,15 @@ kk_compile_msl(struct kk_physical_device *pdev, nir_shader *nir,
+ {
+    NIR_PASS(_, nir, kk_nir_lower_poly);
+ 
++   /* KK_WORKAROUND_21 */
++   if (!(pdev->settings.disabled_workarounds & BITFIELD64_BIT(21))) {
++      const bool wa9_breaks =
++         nir->info.maximally_reconverges &&
++         !(pdev->settings.disabled_workarounds & BITFIELD64_BIT(9));
++      NIR_PASS(_, nir, msl_nir_lane_atomic_values_after_subgroup_loops,
++               wa9_breaks);
++   }
++
+    msl_optimize_nir(nir);
+    modify_nir_info(nir);
+ 
+-- 
+2.54.0 (Apple Git-157)
+

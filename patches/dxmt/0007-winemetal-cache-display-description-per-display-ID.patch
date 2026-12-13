@@ -1,0 +1,117 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuMiSxh <76248448+LuMiSxh@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 21:22:03 +0100
+Subject: [PATCH] winemetal: cache display description per display ID
+
+MTLDXGIOutputImpl queries WMTGetDisplayDescription on construction, and Unity D3D11 games such as Arknights enumerate outputs repeatedly during gameplay. Each uncached call invokes ColorSyncProfileCreateWithDisplayID, which opens ICC profiles from disk, parses binary plists, and sends synchronous XPC messages to the ColorSync daemon (54% of winemetal.so CPU time in a 10 s Arknights combat trace). Cache the WMTDisplayDescription per CGDirectDisplayID for 2 seconds without holding the mutex across ColorSync or AppKit calls.
+---
+ src/winemetal/unix/winemetal_unix.c | 64 +++++++++++++++++++++++++----
+ 1 file changed, 56 insertions(+), 8 deletions(-)
+
+diff --git a/src/winemetal/unix/winemetal_unix.c b/src/winemetal/unix/winemetal_unix.c
+index 11816fd..fffe24c 100644
+--- a/src/winemetal/unix/winemetal_unix.c
++++ b/src/winemetal/unix/winemetal_unix.c
+@@ -11,6 +11,7 @@
+ #include "objc/objc-runtime.h"
+ #include <bootstrap.h>
+ #include <mach/mach_port.h>
++#include <time.h>
+ #define WINEMETAL_API
+ #include "../winemetal_thunks.h"
+ #include "../airconv_thunks.h"
+@@ -2466,36 +2467,83 @@ GetNSScreenForDisplayID(CGDirectDisplayID display_id) {
+   return nil;
+ }
+ 
++#define WMT_DISPLAY_DESC_CACHE_SIZE 8
++#define WMT_DISPLAY_DESC_TTL_NS (2ull * 1000000000ull)
++
++struct DisplayDescCacheEntry {
++  CGDirectDisplayID display_id;
++  uint64_t updated_ns;
++  struct WMTDisplayDescription desc;
++  bool valid;
++};
++
++static pthread_mutex_t g_display_desc_mutex = PTHREAD_MUTEX_INITIALIZER;
++static struct DisplayDescCacheEntry g_display_desc_cache[WMT_DISPLAY_DESC_CACHE_SIZE];
++static uint32_t g_display_desc_next = 0;
++
+ static NTSTATUS
+ _WMTGetDisplayDescription(void *obj) {
+   struct unixcall_generic_obj_ptr_noret *params = obj;
+   CGDirectDisplayID display_id = params->handle;
+   struct WMTDisplayDescription *desc_out = params->arg.ptr;
++  const uint64_t now_ns = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
++
++  pthread_mutex_lock(&g_display_desc_mutex);
++  for (uint32_t i = 0; i < WMT_DISPLAY_DESC_CACHE_SIZE; i++) {
++    if (g_display_desc_cache[i].valid &&
++        g_display_desc_cache[i].display_id == display_id &&
++        (now_ns - g_display_desc_cache[i].updated_ns) < WMT_DISPLAY_DESC_TTL_NS) {
++      *desc_out = g_display_desc_cache[i].desc;
++      pthread_mutex_unlock(&g_display_desc_mutex);
++      return STATUS_SUCCESS;
++    }
++  }
++  pthread_mutex_unlock(&g_display_desc_mutex);
++
++  struct WMTDisplayDescription desc = {0};
+   ColorSyncProfileRef profile = ColorSyncProfileCreateWithDisplayID(display_id);
+   ColorSyncProfileRef fallback = NULL;
+-  if (!profile || !GetDisplayColorGamut(profile, desc_out)) {
++  if (!profile || !GetDisplayColorGamut(profile, &desc)) {
+     fallback = ColorSyncProfileCreateWithName(kColorSyncGenericRGBProfile);
+     if (fallback)
+-      GetDisplayColorGamut(fallback, desc_out);
++      GetDisplayColorGamut(fallback, &desc);
+   }
+   @autoreleasepool {
+   NSScreen *screen = GetNSScreenForDisplayID(display_id);
+   if (screen) {
+-    desc_out->maximum_edr_color_component_value = [screen maximumExtendedDynamicRangeColorComponentValue];
+-    desc_out->maximum_reference_edr_color_component_value =
++    desc.maximum_edr_color_component_value = [screen maximumExtendedDynamicRangeColorComponentValue];
++    desc.maximum_reference_edr_color_component_value =
+         [screen maximumReferenceExtendedDynamicRangeColorComponentValue];
+-    desc_out->maximum_potential_edr_color_component_value =
++    desc.maximum_potential_edr_color_component_value =
+         [screen maximumPotentialExtendedDynamicRangeColorComponentValue];
+   } else {
+-    desc_out->maximum_edr_color_component_value = 1.0;
+-    desc_out->maximum_reference_edr_color_component_value = 0.0;
+-    desc_out->maximum_potential_edr_color_component_value = 1.0;
++    desc.maximum_edr_color_component_value = 1.0;
++    desc.maximum_reference_edr_color_component_value = 0.0;
++    desc.maximum_potential_edr_color_component_value = 1.0;
+   }
+   }
+   if (profile)
+     CFRelease(profile);
+   if (fallback)
+     CFRelease(fallback);
++
++  pthread_mutex_lock(&g_display_desc_mutex);
++  uint32_t slot = WMT_DISPLAY_DESC_CACHE_SIZE;
++  for (uint32_t i = 0; i < WMT_DISPLAY_DESC_CACHE_SIZE; i++) {
++    if (g_display_desc_cache[i].valid && g_display_desc_cache[i].display_id == display_id) {
++      slot = i;
++      break;
++    }
++  }
++  if (slot == WMT_DISPLAY_DESC_CACHE_SIZE)
++    slot = (g_display_desc_next++) % WMT_DISPLAY_DESC_CACHE_SIZE;
++  g_display_desc_cache[slot].display_id = display_id;
++  g_display_desc_cache[slot].updated_ns = now_ns;
++  g_display_desc_cache[slot].desc = desc;
++  g_display_desc_cache[slot].valid = true;
++  pthread_mutex_unlock(&g_display_desc_mutex);
++
++  *desc_out = desc;
+   return STATUS_SUCCESS;
+ }
+ 
+-- 
+2.54.0 (Apple Git-157)
+

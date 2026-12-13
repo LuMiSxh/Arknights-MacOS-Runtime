@@ -1,4 +1,4 @@
-Mesa aef7195d4f0eb45087c1d3c2baa596595efe6d96
+Mesa c47fac21994e67d5fce5da4f79627a3088e9a5b2
 Copyright (c) 1999-2026 Brian Paul and the Mesa contributors.
 
 Mesa KosmicKrisp uses the MIT License. The canonical text is runtime/MIT.txt.

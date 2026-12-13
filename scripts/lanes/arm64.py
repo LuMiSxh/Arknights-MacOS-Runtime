@@ -62,7 +62,7 @@ def build_runtime(
     root = BUILD_ROOT / TARGET.arch
     root.mkdir(parents=True, exist_ok=True)
     artifact = fetch_target(lane, root / "incoming")
-    install = build_dxmt_arm64(builder, TARGET, lane, root)
+    install = build_dxmt_arm64(builder, lock, TARGET, lane, root)
     stepministrator_exe = build_stepministrator(builder, root)
     mesa_install = build_kosmickrisp_arm64(builder, lock, lane, root)
 

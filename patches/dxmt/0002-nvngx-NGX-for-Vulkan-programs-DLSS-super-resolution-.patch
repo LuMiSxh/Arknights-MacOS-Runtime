@@ -1,0 +1,479 @@
+From 47944cb34e7cc2f33f04d6a5d13b7602aaa93b20 Mon Sep 17 00:00:00 2001
+From: LuMiSxh <76248448+LuMiSxh@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 15:21:53 +0100
+Subject: [PATCH] nvngx: NGX for Vulkan programs, DLSS super resolution through
+ MetalFX
+
+DXMT's nvngx.dll implements NGX for Direct3D 11 only. A Vulkan program, through
+Streamline's sl.dlss or NGX directly, found no NVSDK_NGX_VULKAN_* entry points.
+
+nvngx_vulkan.cpp adds them for super resolution. An evaluation becomes a 96-byte
+request that the runtime's KosmicKrisp records in the program's command buffer as
+a MetalFX temporal upscale. It goes out through vkCmdPushConstants() with a null
+layout and the stage flags 0x584D5746. The request struct is the one in
+KosmicKrisp's kk_cmd_metalfx.c.
+
+The request is sent only to a driver whose driverInfo ends with
+", AKMOCL MetalFX". On any other driver the capability parameters report super
+resolution unavailable, and CreateFeature and EvaluateFeature return "feature not
+supported", because that driver would read the call as an ordinary push constant
+update. The extension queries ask for no extension. The Direct3D 11 entry points
+are unchanged.
+
+The module also loads when DXMT_ENABLE_NVEXT=1 is set in the environment, since a
+Vulkan program may never load DXMT's DXGI, whose vendor extension was the only way in.
+
+Adapted from FineWine's nvngx_moltenvk.cpp (frame generation, Direct3D 12, and the
+MoltenVK driver path removed).
+---
+ src/nvngx/meson.build      |   1 +
+ src/nvngx/nvngx.cpp        |   6 +-
+ src/nvngx/nvngx_vulkan.cpp | 407 +++++++++++++++++++++++++++++++++++++
+ 3 files changed, 413 insertions(+), 1 deletion(-)
+ create mode 100644 src/nvngx/nvngx_vulkan.cpp
+
+diff --git a/src/nvngx/meson.build b/src/nvngx/meson.build
+index b94ad4b..7a6be42 100644
+--- a/src/nvngx/meson.build
++++ b/src/nvngx/meson.build
+@@ -1,5 +1,6 @@
+ nvngx_src = [
+   'nvngx.cpp',
++  'nvngx_vulkan.cpp',
+ ]
+ 
+ nvngx_ld_args      = []
+diff --git a/src/nvngx/nvngx.cpp b/src/nvngx/nvngx.cpp
+index 1b353e8..2017958 100644
+--- a/src/nvngx/nvngx.cpp
++++ b/src/nvngx/nvngx.cpp
+@@ -333,8 +333,12 @@ extern "C" BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason,
+ 
+   DisableThreadLibraryCalls(instance);
+ 
++  // A Vulkan program (nvngx_vulkan.cpp) may never load DXMT's DXGI, so the
++  // switch that enables its vendor extension also admits this module.
+   if (FAILED(DXGIGetDebugInterface1(0, DXMT_NVEXT_GUID, nullptr))) {
+-    return FALSE;
++    char enabled[8] = {};
++    if (!GetEnvironmentVariableA("DXMT_ENABLE_NVEXT", enabled, sizeof(enabled)) || enabled[0] != '1')
++      return FALSE;
+   }
+ 
+   return TRUE;
+diff --git a/src/nvngx/nvngx_vulkan.cpp b/src/nvngx/nvngx_vulkan.cpp
+new file mode 100644
+index 0000000..55d03da
+--- /dev/null
++++ b/src/nvngx/nvngx_vulkan.cpp
+@@ -0,0 +1,407 @@
++/*
++ * NGX for Vulkan programs: DLSS super resolution through MetalFX.
++ *
++ * nvngx.cpp is NGX for Direct3D 11. A Vulkan program (through Streamline's sl.dlss or NGX
++ * directly) calls the NVSDK_NGX_VULKAN_* entry points defined here. They do no work
++ * themselves. An evaluation becomes a request that the runtime's KosmicKrisp records in the
++ * program's command buffer as a MetalFX temporal upscale, through vkCmdPushConstants() with a
++ * null layout and kMetalFXMagic as the stage flags.
++ *
++ * The request is sent only to a driver that says it takes it: its
++ * VkPhysicalDeviceDriverProperties::driverInfo ends with kMetalFXDriverMarker. Any other
++ * driver would read the call as an ordinary push constant update with no pipeline layout, so
++ * on those the capability parameters report super resolution unavailable.
++ */
++#include "d3d11.h"
++#include "log/log.hpp"
++#include "nvngx.hpp"
++#include "nvngx_feature.hpp"
++#include "nvngx_parameter.hpp"
++#include <atomic>
++#include <cstdint>
++#include <cstring>
++
++namespace dxmt {
++
++// KosmicKrisp's struct kk_metalfx_request (src/kosmickrisp/vulkan/kk_cmd_metalfx.c in the
++// runtime's Mesa) is this struct, defined there once more. Keep both in step: the struct only
++// ever grows at the end, and `size` says how much of it the sender knows.
++static const uint32_t kMetalFXMagic = 0x584D5746u;
++static const char kMetalFXDriverMarker[] = ", AKMOCL MetalFX";
++enum { kMetalFXTemporalUpscale = 1 };
++enum {
++  kMetalFXDepthReversed = 1 << 0,
++  kMetalFXAutoExposure = 1 << 1,
++  kMetalFXResetHistory = 1 << 2,
++  kMetalFXMotionAtOutputSize = 1 << 3,
++};
++struct akmocl_metalfx_request {
++  uint32_t size, operation, flags, reserved;
++  uint64_t feature;
++  uint64_t color, depth, motion, exposure, output;
++  uint32_t input_width, input_height;
++  float jitter_x, jitter_y, motion_scale_x, motion_scale_y, pre_exposure;
++  uint32_t reserved2;
++};
++static_assert(sizeof(akmocl_metalfx_request) == 96, "the MetalFX request is 96 bytes");
++
++struct VulkanFeature : CommonFeature {
++  uint64_t id;
++  int flag;
++  uint32_t width, height;
++};
++
++static std::atomic<uint64_t> next_feature_id{1};
++
++// What a Vulkan program passes as a resource (NVSDK_NGX_Resource_VK): an image view, then its image.
++struct NGXVulkanResource {
++  uint64_t image_view;
++  uint64_t image;
++};
++
++// The little of Vulkan this file calls, through Wine's vulkan-1.dll (DXMT has no Vulkan headers).
++typedef void *VkHandle;
++enum : uint32_t {
++  VK_STRUCTURE_TYPE_APPLICATION_INFO_ = 0,
++  VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO_ = 1,
++  VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2_ = 1000059001,
++  VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES_ = 1000196000,
++  VK_INCOMPLETE_ = 5,
++};
++struct VkApplicationInfoLite {
++  uint32_t sType;
++  const void *pNext;
++  const char *pApplicationName;
++  uint32_t applicationVersion;
++  const char *pEngineName;
++  uint32_t engineVersion;
++  uint32_t apiVersion;
++};
++struct VkInstanceCreateInfoLite {
++  uint32_t sType;
++  const void *pNext;
++  uint32_t flags;
++  const VkApplicationInfoLite *pApplicationInfo;
++  uint32_t enabledLayerCount;
++  const char *const *ppEnabledLayerNames;
++  uint32_t enabledExtensionCount;
++  const char *const *ppEnabledExtensionNames;
++};
++struct VkDriverPropertiesLite {
++  uint32_t sType;
++  void *pNext;
++  uint32_t driverID;
++  char driverName[256];
++  char driverInfo[256];
++  uint8_t conformanceVersion[4];
++};
++struct VkProperties2Lite {
++  uint32_t sType;
++  void *pNext;
++  // VkPhysicalDeviceProperties is 824 bytes on 64-bit; nothing in it is read here.
++  alignas(8) unsigned char properties[1024];
++};
++typedef int32_t(WINAPI *PFN_createInstance)(const VkInstanceCreateInfoLite *, const void *, VkHandle *);
++typedef void(WINAPI *PFN_destroyInstance)(VkHandle, const void *);
++typedef int32_t(WINAPI *PFN_enumeratePhysicalDevices)(VkHandle, uint32_t *, VkHandle *);
++typedef void(WINAPI *PFN_getPhysicalDeviceProperties2)(VkHandle, VkProperties2Lite *);
++typedef void(WINAPI *PFN_cmdPushConstants)(
++    VkHandle command_buffer, uint64_t layout, uint32_t stage_flags, uint32_t offset, uint32_t size, const void *values
++);
++
++static FARPROC
++VulkanEntry(const char *name) {
++  static HMODULE vulkan = LoadLibraryA("vulkan-1.dll");
++  return vulkan ? GetProcAddress(vulkan, name) : nullptr;
++}
++
++// The driver this process uses, asked once through an instance of nvngx's own.
++static bool
++ProcessDriverUnderstands() {
++  static const bool verdict = [] {
++    auto create = (PFN_createInstance)VulkanEntry("vkCreateInstance");
++    auto destroy = (PFN_destroyInstance)VulkanEntry("vkDestroyInstance");
++    auto enumerate = (PFN_enumeratePhysicalDevices)VulkanEntry("vkEnumeratePhysicalDevices");
++    auto get_properties = (PFN_getPhysicalDeviceProperties2)VulkanEntry("vkGetPhysicalDeviceProperties2");
++    if (!create || !destroy || !enumerate || !get_properties) {
++      WARN("NGX: vulkan-1.dll is missing; DLSS for Vulkan is unavailable");
++      return false;
++    }
++    VkApplicationInfoLite app = {VK_STRUCTURE_TYPE_APPLICATION_INFO_, nullptr, "nvngx", 1, "nvngx", 1, (1u << 22) | (2u << 12)};
++    VkInstanceCreateInfoLite info = {VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO_, nullptr, 0, &app, 0, nullptr, 0, nullptr};
++    VkHandle instance = nullptr;
++    if (create(&info, nullptr, &instance) != 0 || !instance) {
++      WARN("NGX: no Vulkan instance could be made; DLSS for Vulkan is unavailable");
++      return false;
++    }
++    VkHandle physical_device = nullptr;
++    uint32_t count = 1;
++    int32_t result = enumerate(instance, &count, &physical_device);
++    bool yes = false;
++    if ((result == 0 || result == VK_INCOMPLETE_) && count && physical_device) {
++      VkDriverPropertiesLite driver = {};
++      driver.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES_;
++      VkProperties2Lite properties = {};
++      properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2_;
++      properties.pNext = &driver;
++      get_properties(physical_device, &properties);
++      driver.driverName[sizeof(driver.driverName) - 1] = 0;
++      driver.driverInfo[sizeof(driver.driverInfo) - 1] = 0;
++      const char *marker = strstr(driver.driverInfo, kMetalFXDriverMarker);
++      yes = marker && marker[sizeof(kMetalFXDriverMarker) - 1] == 0;
++      if (yes)
++        Logger::info(str::format("NGX: Vulkan driver ", driver.driverName, " (", driver.driverInfo, ") takes the MetalFX request"));
++      else
++        WARN("NGX: Vulkan driver ", driver.driverName, " (", driver.driverInfo, ") does not take the MetalFX request; DLSS is unavailable");
++    } else {
++      WARN("NGX: no Vulkan device to ask; DLSS for Vulkan is unavailable");
++    }
++    destroy(instance, nullptr);
++    return yes;
++  }();
++  return verdict;
++}
++
++static uint64_t
++ImageOf(const ParametersImpl *params, const char *name) {
++  void *resource = nullptr;
++  if (NVNGX_FAILED(params->Get(name, &resource)) || !resource)
++    return 0;
++  return static_cast<NGXVulkanResource *>(resource)->image;
++}
++
++static NVNGX_RESULT
++CreateFeature(unsigned int feature, NVNGXParameter *params, unsigned int **out_handle) {
++  auto parameters = static_cast<ParametersImpl *>(params);
++  if (feature != NVNGX_FEATURE_SUPERSAMPLING) {
++    ERR("NGX CreateFeature: feature ", feature, " not handled");
++    return NVNGX_RESULT_FEATURE_NOT_SUPPORTED;
++  }
++  if (!ProcessDriverUnderstands())
++    return NVNGX_RESULT_FEATURE_NOT_SUPPORTED;
++  auto f = new VulkanFeature();
++  f->feature = NVNGX_FEATURE_SUPERSAMPLING;
++  f->id = next_feature_id++;
++  f->width = f->height = 0;
++  f->flag = 0;
++  if (parameters) {
++    parameters->Get(NVNGX_Parameter_Width, &f->width);
++    parameters->Get(NVNGX_Parameter_Height, &f->height);
++    parameters->Get(NVNGX_Parameter_DLSS_Feature_Create_Flags, &f->flag);
++  }
++  *out_handle = &f->handle;
++  return NVNGX_RESULT_OK;
++}
++
++static NVNGX_RESULT
++EvaluateFeature(void *command_buffer, const unsigned int *handle, NVNGXParameter *params) {
++  auto parameters = static_cast<ParametersImpl *>(params);
++  auto f = static_cast<VulkanFeature *>(static_cast<CommonFeature *>((void *)handle));
++  if (!f || !parameters || !command_buffer)
++    return NVNGX_RESULT_INVALID_PARAMETER;
++  if (!ProcessDriverUnderstands())
++    return NVNGX_RESULT_FEATURE_NOT_SUPPORTED;
++
++  akmocl_metalfx_request rq = {};
++  rq.size = sizeof(rq);
++  rq.operation = kMetalFXTemporalUpscale;
++  rq.feature = f->id;
++  rq.color = ImageOf(parameters, NVNGX_Parameter_Color);
++  rq.output = ImageOf(parameters, NVNGX_Parameter_Output);
++  rq.depth = ImageOf(parameters, NVNGX_Parameter_Depth);
++  rq.motion = ImageOf(parameters, NVNGX_Parameter_MotionVectors);
++  rq.exposure = ImageOf(parameters, NVNGX_Parameter_ExposureTexture);
++  if (!rq.color || !rq.output || !rq.depth || !rq.motion)
++    return NVNGX_RESULT_INVALID_PARAMETER;
++  parameters->Get(NVNGX_Parameter_DLSS_Render_Subrect_Dimensions_Width, &rq.input_width);
++  parameters->Get(NVNGX_Parameter_DLSS_Render_Subrect_Dimensions_Height, &rq.input_height);
++  if (!rq.input_width || !rq.input_height) {
++    rq.input_width = f->width;
++    rq.input_height = f->height;
++  }
++  if (f->flag & NVNGX_DLSS_FLAG_DEPTH_INVERTED)
++    rq.flags |= kMetalFXDepthReversed;
++  if (f->flag & NVNGX_DLSS_FLAG_AUTO_EXPOSURE)
++    rq.flags |= kMetalFXAutoExposure;
++  if (!(f->flag & NVNGX_DLSS_FLAG_MV_LOWRES))
++    rq.flags |= kMetalFXMotionAtOutputSize;
++  parameters->Get(NVNGX_Parameter_Jitter_Offset_X, &rq.jitter_x);
++  parameters->Get(NVNGX_Parameter_Jitter_Offset_Y, &rq.jitter_y);
++  if (NVNGX_FAILED(parameters->Get(NVNGX_Parameter_MV_Scale_X, &rq.motion_scale_x)))
++    rq.motion_scale_x = 1.0f;
++  if (NVNGX_FAILED(parameters->Get(NVNGX_Parameter_MV_Scale_Y, &rq.motion_scale_y)))
++    rq.motion_scale_y = 1.0f;
++  if (NVNGX_FAILED(parameters->Get(NVNGX_Parameter_DLSS_Pre_Exposure, &rq.pre_exposure)))
++    rq.pre_exposure = 1.0f;
++  int reset = 0;
++  parameters->Get(NVNGX_Parameter_Reset, &reset);
++  if (reset)
++    rq.flags |= kMetalFXResetHistory;
++
++  auto push = (PFN_cmdPushConstants)VulkanEntry("vkCmdPushConstants");
++  if (!push) {
++    ERR("NGX EvaluateFeature: vkCmdPushConstants is missing");
++    return NVNGX_RESULT_FAIL;
++  }
++  push(command_buffer, 0, kMetalFXMagic, 0, sizeof(rq), &rq);
++  return NVNGX_RESULT_OK;
++}
++
++// The capabilities nvngx.cpp reports for Direct3D 11, which are the same for super resolution.
++NVNGX_API NVNGX_RESULT NVSDK_NGX_D3D11_GetCapabilityParameters(NVNGXParameter **out_params);
++
++static NVNGX_RESULT
++GetCapabilityParameters(NVNGXParameter **out_params) {
++  NVNGX_RESULT r = NVSDK_NGX_D3D11_GetCapabilityParameters(out_params);
++  if (r != NVNGX_RESULT_OK)
++    return r;
++  if (!ProcessDriverUnderstands()) {
++    NVNGXParameter *p = *out_params;
++    p->Set("SuperSampling.Available", 0u);
++    p->Set(NVSDK_NGX_EParameter_SuperSampling_Available, 0u);
++    p->Set("SuperSampling.FeatureInitResult", (unsigned int)NVNGX_RESULT_FEATURE_NOT_SUPPORTED);
++  }
++  return NVNGX_RESULT_OK;
++}
++
++static NVNGX_RESULT
++GetFeatureRequirements(const NVNGX_FeatureDiscoveryInfo *discovery_info, NVNGX_FeatureRequirement *requirement) {
++  if (!requirement || !discovery_info)
++    return NVNGX_RESULT_INVALID_PARAMETER;
++  if (discovery_info->FeatureID == NVNGX_FEATURE_SUPERSAMPLING && ProcessDriverUnderstands()) {
++    requirement->FeatureSupported = NVNGX_FEATURE_SUPPORT_RESULT_SUPPORTED;
++    requirement->MinHWArchitecture = 0;
++    strcpy_s(requirement->MinOSVersion, "10.0.16299.0");
++    return NVNGX_RESULT_OK;
++  }
++  requirement->FeatureSupported = NVNGX_FEATURE_SUPPORT_RESULT_UNSUPPORTED;
++  return NVNGX_RESULT_FAIL;
++}
++
++// Initialisation and shutdown have nothing to do: there is no state outside the features.
++// The entry points take different arguments in different SDK versions; none is used.
++#define NGX_VULKAN_NOTHING(name)                                                                                       \
++  NVNGX_API NVNGX_RESULT name() { return NVNGX_RESULT_OK; }
++
++NGX_VULKAN_NOTHING(NVSDK_NGX_VULKAN_Init)
++NGX_VULKAN_NOTHING(NVSDK_NGX_VULKAN_Init_Ext)
++NGX_VULKAN_NOTHING(NVSDK_NGX_VULKAN_Init_Ext2)
++NGX_VULKAN_NOTHING(NVSDK_NGX_VULKAN_Init_ProjectID)
++NGX_VULKAN_NOTHING(NVSDK_NGX_VULKAN_Init_ProjectID_Ext)
++NGX_VULKAN_NOTHING(NVSDK_NGX_VULKAN_Init_with_ProjectID)
++NGX_VULKAN_NOTHING(NVSDK_NGX_VULKAN_Shutdown)
++NGX_VULKAN_NOTHING(NVSDK_NGX_VULKAN_Shutdown1)
++
++NVNGX_API NVNGX_RESULT
++NVSDK_NGX_VULKAN_GetScratchBufferSize(unsigned int feature, const NVNGXParameter *params, size_t *out_size) {
++  if (out_size)
++    *out_size = 0;
++  return NVNGX_RESULT_OK;
++}
++
++NVNGX_API NVNGX_RESULT
++NVSDK_NGX_VULKAN_ReleaseFeature(unsigned int *handle) {
++  delete static_cast<VulkanFeature *>(static_cast<CommonFeature *>((void *)handle));
++  return NVNGX_RESULT_OK;
++}
++
++NVNGX_API NVNGX_RESULT
++NVSDK_NGX_VULKAN_AllocateParameters(NVNGXParameter **out_params) {
++  *out_params = new ParametersImpl();
++  return NVNGX_RESULT_OK;
++}
++
++NVNGX_API NVNGX_RESULT
++NVSDK_NGX_VULKAN_DestroyParameters(NVNGXParameter *params) {
++  delete static_cast<ParametersImpl *>(params);
++  return NVNGX_RESULT_OK;
++}
++
++NVNGX_API NVNGX_RESULT
++NVSDK_NGX_VULKAN_GetCapabilityParameters(NVNGXParameter **out_params) {
++  return GetCapabilityParameters(out_params);
++}
++
++NVNGX_API NVNGX_RESULT
++NVSDK_NGX_VULKAN_GetParameters(NVNGXParameter **out_params) {
++  return GetCapabilityParameters(out_params);
++}
++
++NVNGX_API NVNGX_RESULT
++NVSDK_NGX_VULKAN_CreateFeature(
++    void *command_buffer, unsigned int feature, NVNGXParameter *params, unsigned int **out_handle
++) {
++  return CreateFeature(feature, params, out_handle);
++}
++
++NVNGX_API NVNGX_RESULT
++NVSDK_NGX_VULKAN_CreateFeature1(
++    void *device, void *command_buffer, unsigned int feature, NVNGXParameter *params, unsigned int **out_handle
++) {
++  return CreateFeature(feature, params, out_handle);
++}
++
++NVNGX_API NVNGX_RESULT
++NVSDK_NGX_VULKAN_EvaluateFeature(
++    void *command_buffer, const unsigned int *handle, NVNGXParameter *params, void *callback
++) {
++  return EvaluateFeature(command_buffer, handle, params);
++}
++
++NVNGX_API NVNGX_RESULT
++NVSDK_NGX_VULKAN_EvaluateFeature_C(
++    void *command_buffer, const unsigned int *handle, NVNGXParameter *params, void *callback
++) {
++  return EvaluateFeature(command_buffer, handle, params);
++}
++
++// The request needs no extension, so no program has to enable any.
++NVNGX_API NVNGX_RESULT
++NVSDK_NGX_VULKAN_RequiredExtensions(
++    unsigned int *instance_count, const char ***instance_extensions, unsigned int *device_count,
++    const char ***device_extensions
++) {
++  static const char *none[1] = {nullptr};
++  if (instance_count)
++    *instance_count = 0;
++  if (instance_extensions)
++    *instance_extensions = none;
++  if (device_count)
++    *device_count = 0;
++  if (device_extensions)
++    *device_extensions = none;
++  return NVNGX_RESULT_OK;
++}
++
++NVNGX_API NVNGX_RESULT
++NVSDK_NGX_VULKAN_GetFeatureInstanceExtensionRequirements(
++    const NVNGX_FeatureDiscoveryInfo *discovery_info, unsigned int *count, void **extensions
++) {
++  if (count)
++    *count = 0;
++  if (extensions)
++    *extensions = nullptr;
++  return NVNGX_RESULT_OK;
++}
++
++NVNGX_API NVNGX_RESULT
++NVSDK_NGX_VULKAN_GetFeatureDeviceExtensionRequirements(
++    void *instance, void *physical_device, const NVNGX_FeatureDiscoveryInfo *discovery_info, unsigned int *count,
++    void **extensions
++) {
++  if (count)
++    *count = 0;
++  if (extensions)
++    *extensions = nullptr;
++  return NVNGX_RESULT_OK;
++}
++
++NVNGX_API NVNGX_RESULT
++NVSDK_NGX_VULKAN_GetFeatureRequirements(
++    void *instance, void *physical_device, const NVNGX_FeatureDiscoveryInfo *discovery_info,
++    NVNGX_FeatureRequirement *requirement
++) {
++  return GetFeatureRequirements(discovery_info, requirement);
++}
++
++} // namespace dxmt
+-- 
+2.54.0 (Apple Git-157)
+

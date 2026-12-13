@@ -42,6 +42,19 @@ PE_CHPE_METADATA_OFFSET = 0xC8
 MEDIA_LIBRARY_PATTERNS = ("libav*", "libsw*", "libx26[45]*", "libaom*", "libSvtAv1*")
 METALFX_SWAPCHAIN_MARKER = b"DXMT_METALFX_SPATIAL_SWAPCHAIN"
 METALFX_SWAPCHAIN_LIBRARY = "DXMT/x64/d3d11.dll"
+NGX_LIBRARY = "DXMT/x64/nvngx.dll"
+# The entry points Streamline's sl.dlss and NGX-direct programs resolve from nvngx.dll.
+NGX_VULKAN_EXPORTS = (
+    "NVSDK_NGX_VULKAN_Init",
+    "NVSDK_NGX_VULKAN_Shutdown",
+    "NVSDK_NGX_VULKAN_GetCapabilityParameters",
+    "NVSDK_NGX_VULKAN_AllocateParameters",
+    "NVSDK_NGX_VULKAN_CreateFeature",
+    "NVSDK_NGX_VULKAN_EvaluateFeature",
+    "NVSDK_NGX_VULKAN_ReleaseFeature",
+    "NVSDK_NGX_VULKAN_RequiredExtensions",
+    "NVSDK_NGX_VULKAN_GetFeatureRequirements",
+)
 STEPMINISTRATOR_BINARY = "stepministrator.exe"
 
 
@@ -239,6 +252,7 @@ def validate_required_architectures(root: Path, required_paths: list[str]) -> in
             "d3d10core.dll",
             "d3d11.dll",
             "dxgi.dll",
+            "nvngx.dll",
         ):
             # Wine's DOS-stub marker overrides native-first DLL loading. The
             # build recipe clears it for these payloads, but keeps winemetal builtin.
@@ -268,6 +282,27 @@ def validate_metalfx_support(root: Path, features: dict[str, Any]) -> None:
         raise RuntimeValidationError(
             f"cannot read the MetalFX swapchain library: {error}"
         ) from error
+
+
+def validate_ngx_vulkan_exports(root: Path, required_paths: list[str]) -> None:
+    """Require the NGX Vulkan entry points in `nvngx.dll` when the lane ships it."""
+    if NGX_LIBRARY not in required_paths:
+        return
+    try:
+        payload = root / NGX_LIBRARY
+        data = payload.read_bytes()
+    except OSError as caught_error:
+        raise RuntimeValidationError(
+            f"cannot read the NGX library: {caught_error}"
+        ) from caught_error
+    # Export names sit in the export directory as NUL-terminated strings.
+    missing = [
+        name for name in NGX_VULKAN_EXPORTS if f"\0{name}\0".encode() not in data
+    ]
+    if missing:
+        raise RuntimeValidationError(
+            f"{NGX_LIBRARY} lacks the NGX Vulkan exports: {', '.join(missing)}"
+        )
 
 
 def validate_macho_targets(
@@ -352,6 +387,7 @@ def main(argv: list[str] | None = None) -> int:
             arguments.runtime, required_paths
         )
         validate_metalfx_support(arguments.runtime, lane.interface.features)
+        validate_ngx_vulkan_exports(arguments.runtime, required_paths)
         # The external ARM64 Wine tree is built upstream and sometimes ships binaries
         # with a newer minimum macOS; report them without blocking the release.
         macho_count, inherited_count = validate_macho_targets(

@@ -1,0 +1,489 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuMiSxh <76248448+LuMiSxh@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 19:37:05 +0100
+Subject: [PATCH] nvngx: DLSS frame generation through KosmicKrisp's MetalFX
+ interpolator
+
+Creates, evaluates and releases NGX feature 11 for Vulkan programs. Streamline's sl.dlss_g
+records the evaluation into a command buffer it submits itself (DLSSG.IsRecording is 1 and
+every sync and submit callback is null), so the evaluation sends one request to the driver
+and does nothing else: no submit, no wait, no callback.
+
+The request is the one super resolution uses, grown to 152 bytes with operation 3. Frame
+generation takes DLSSG.HUDLess as the colour and DLSSG.Backbuffer as the composited UI texture when both exist (else
+Backbuffer as the colour, LMISXH_AKMOCL_FG_UI=0 forces that), Depth and
+MVecs at their subrect size, the real frame in OutputReal when asked for, and writes
+OutputInterpolated. MvecScale goes to MetalFX as it is: Streamline already multiplies the
+game's scale by the vectors' size, so it is pixels per unit. The camera field of view goes from radians to degrees, and the time
+between evaluations of a feature comes from QueryPerformanceCounter, clamped to 1/240 s to
+1/20 s. EnableInterp 0 asks the driver for a plain copy of the colour. A release has no command
+buffer, so the driver hears of it with the next evaluation.
+
+The first evaluation of each feature logs every DLSSG parameter that matters (who records,
+callbacks, sizes, formats, subrects, scales) to nvngx's log, so the first game run shows what
+Streamline sends. An evaluation with no command buffer and IsRecording 0 fails with a logged
+error, because that would mean Streamline expects DLSSG.QueueSubmitCallback.
+
+Frame generation is reported available, and creatable, only when the driver's driverInfo
+carries ", AKMOCL FrameInterp" (KosmicKrisp patch 0023). The super resolution marker may now be
+followed by it.
+---
+ src/nvngx/nvngx_vulkan.cpp | 298 +++++++++++++++++++++++++++++++++----
+ 1 file changed, 269 insertions(+), 29 deletions(-)
+
+diff --git a/src/nvngx/nvngx_vulkan.cpp b/src/nvngx/nvngx_vulkan.cpp
+index 9d5882d..9d83b9f 100644
+--- a/src/nvngx/nvngx_vulkan.cpp
++++ b/src/nvngx/nvngx_vulkan.cpp
+@@ -1,5 +1,5 @@
+ /*
+- * NGX for Vulkan programs: DLSS super resolution through MetalFX.
++ * NGX for Vulkan programs: DLSS super resolution and frame generation through MetalFX.
+  *
+  * nvngx.cpp is NGX for Direct3D 11. A Vulkan program (through Streamline's sl.dlss or NGX
+  * directly) calls the NVSDK_NGX_VULKAN_* entry points defined here. They do no work
+@@ -11,15 +11,24 @@
+  * VkPhysicalDeviceDriverProperties::driverInfo ends with kMetalFXDriverMarker. Any other
+  * driver would read the call as an ordinary push constant update with no pipeline layout, so
+  * on those the capability parameters report super resolution unavailable.
++ *
++ * Frame generation (feature 11) is the same route. Streamline records the evaluation into a
++ * command buffer it begins and submits itself (DLSSG.IsRecording is 1 and every sync and submit
++ * callback is null), so the request is all that is sent: nothing here submits, waits, or calls
++ * back. It becomes a MetalFX frame interpolation in the runtime's KosmicKrisp, which is told
++ * apart by a second driverInfo marker.
+  */
+ #include "d3d11.h"
+ #include "log/log.hpp"
+ #include "nvngx.hpp"
+ #include "nvngx_feature.hpp"
+ #include "nvngx_parameter.hpp"
++#include <algorithm>
+ #include <atomic>
+ #include <cstdint>
+ #include <cstring>
++#include <mutex>
++#include <vector>
+ 
+ namespace dxmt {
+ 
+@@ -28,12 +37,15 @@ namespace dxmt {
+ // ever grows at the end, and `size` says how much of it the sender knows.
+ static const uint32_t kMetalFXMagic = 0x584D5746u;
+ static const char kMetalFXDriverMarker[] = ", AKMOCL MetalFX";
+-enum { kMetalFXTemporalUpscale = 1 };
++static const char kFrameInterpolationDriverMarker[] = ", AKMOCL FrameInterp";
++enum { kMetalFXTemporalUpscale = 1, kMetalFXRelease = 2, kMetalFXFrameInterpolate = 3 };
+ enum {
+   kMetalFXDepthReversed = 1 << 0,
+   kMetalFXAutoExposure = 1 << 1,
+   kMetalFXResetHistory = 1 << 2,
+   kMetalFXMotionAtOutputSize = 1 << 3,
++  kMetalFXUIComposited = 1 << 4,
++  kMetalFXCopyOnly = 1 << 5,
+ };
+ struct akmocl_metalfx_request {
+   uint32_t size, operation, flags, reserved;
+@@ -42,13 +54,25 @@ struct akmocl_metalfx_request {
+   uint32_t input_width, input_height;
+   float jitter_x, jitter_y, motion_scale_x, motion_scale_y, pre_exposure;
+   uint32_t reserved2;
++  // Frame generation only (operation 3).
++  uint64_t ui, output_real, backbuffer;
++  float delta_time, near_plane, far_plane, field_of_view, aspect_ratio;
++  uint32_t mvec_width, mvec_height, reserved3;
+ };
+-static_assert(sizeof(akmocl_metalfx_request) == 96, "the MetalFX request is 96 bytes");
++static_assert(sizeof(akmocl_metalfx_request) == 152, "the MetalFX request is 152 bytes");
+ 
+ struct VulkanFeature : CommonFeature {
+   uint64_t id;
+   int flag;
+   uint32_t width, height;
++  // Frame generation: when the last evaluation ran, and whether its parameters were logged.
++  int64_t last_evaluate_qpc;
++  bool logged_parameters;
++};
++
++// What the process's Vulkan driver takes, from the markers at the end of its driverInfo.
++struct DriverCapabilities {
++  bool upscale, interpolate;
+ };
+ 
+ static std::atomic<uint64_t> next_feature_id{1};
+@@ -115,29 +139,38 @@ VulkanEntry(const char *name) {
+   return vulkan ? GetProcAddress(vulkan, name) : nullptr;
+ }
+ 
+-// The driver this process uses, asked once through an instance of nvngx's own.
+ static bool
+-ProcessDriverUnderstands() {
+-  static const bool verdict = [] {
++HasMarker(const char *info, const char *marker) {
++  const char *at = strstr(info, marker);
++  if (!at)
++    return false;
++  char after = at[strlen(marker)];
++  return after == 0 || after == ',';
++}
++
++// The driver this process uses, asked once through an instance of nvngx's own.
++static DriverCapabilities
++ProcessDriverCapabilities() {
++  static const DriverCapabilities verdict = [] {
+     auto create = (PFN_createInstance)VulkanEntry("vkCreateInstance");
+     auto destroy = (PFN_destroyInstance)VulkanEntry("vkDestroyInstance");
+     auto enumerate = (PFN_enumeratePhysicalDevices)VulkanEntry("vkEnumeratePhysicalDevices");
+     auto get_properties = (PFN_getPhysicalDeviceProperties2)VulkanEntry("vkGetPhysicalDeviceProperties2");
+     if (!create || !destroy || !enumerate || !get_properties) {
+       WARN("NGX: vulkan-1.dll is missing; DLSS for Vulkan is unavailable");
+-      return false;
++      return DriverCapabilities{};
+     }
+     VkApplicationInfoLite app = {VK_STRUCTURE_TYPE_APPLICATION_INFO_, nullptr, "nvngx", 1, "nvngx", 1, (1u << 22) | (2u << 12)};
+     VkInstanceCreateInfoLite info = {VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO_, nullptr, 0, &app, 0, nullptr, 0, nullptr};
+     VkHandle instance = nullptr;
+     if (create(&info, nullptr, &instance) != 0 || !instance) {
+       WARN("NGX: no Vulkan instance could be made; DLSS for Vulkan is unavailable");
+-      return false;
++      return DriverCapabilities{};
+     }
+     VkHandle physical_device = nullptr;
+     uint32_t count = 1;
+     int32_t result = enumerate(instance, &count, &physical_device);
+-    bool yes = false;
++    DriverCapabilities caps = {};
+     if ((result == 0 || result == VK_INCOMPLETE_) && count && physical_device) {
+       VkDriverPropertiesLite driver = {};
+       driver.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES_;
+@@ -147,17 +180,20 @@ ProcessDriverUnderstands() {
+       get_properties(physical_device, &properties);
+       driver.driverName[sizeof(driver.driverName) - 1] = 0;
+       driver.driverInfo[sizeof(driver.driverInfo) - 1] = 0;
+-      const char *marker = strstr(driver.driverInfo, kMetalFXDriverMarker);
+-      yes = marker && marker[sizeof(kMetalFXDriverMarker) - 1] == 0;
+-      if (yes)
+-        Logger::info(str::format("NGX: Vulkan driver ", driver.driverName, " (", driver.driverInfo, ") takes the MetalFX request"));
++      caps.upscale = HasMarker(driver.driverInfo, kMetalFXDriverMarker);
++      caps.interpolate = caps.upscale && HasMarker(driver.driverInfo, kFrameInterpolationDriverMarker);
++      if (caps.upscale)
++        Logger::info(str::format(
++            "NGX: Vulkan driver ", driver.driverName, " (", driver.driverInfo, ") takes the MetalFX request",
++            caps.interpolate ? ", frame generation included" : ", without frame generation"
++        ));
+       else
+         WARN("NGX: Vulkan driver ", driver.driverName, " (", driver.driverInfo, ") does not take the MetalFX request; DLSS is unavailable");
+     } else {
+       WARN("NGX: no Vulkan device to ask; DLSS for Vulkan is unavailable");
+     }
+     destroy(instance, nullptr);
+-    return yes;
++    return caps;
+   }();
+   return verdict;
+ }
+@@ -170,36 +206,235 @@ ImageOf(const ParametersImpl *params, const char *name) {
+   return static_cast<NGXVulkanResource *>(resource)->image;
+ }
+ 
++static int
++IntOf(const ParametersImpl *params, const char *name, int fallback = 0) {
++  int value = fallback;
++  if (NVNGX_FAILED(params->Get(name, &value)))
++    return fallback;
++  return value;
++}
++
++static float
++FloatOf(const ParametersImpl *params, const char *name, float fallback = 0.0f) {
++  float value = fallback;
++  if (NVNGX_FAILED(params->Get(name, &value)))
++    return fallback;
++  return value;
++}
++
++static void *
++PointerOf(const ParametersImpl *params, const char *name) {
++  void *value = nullptr;
++  if (NVNGX_FAILED(params->Get(name, &value)))
++    return nullptr;
++  return value;
++}
++
++static int64_t
++Now() {
++  LARGE_INTEGER counter;
++  QueryPerformanceCounter(&counter);
++  return counter.QuadPart;
++}
++
++// Features released since the last evaluation. A release has no command buffer to record in, so
++// the driver is told with the next evaluation of any feature.
++static std::mutex released_mutex;
++static std::vector<uint64_t> released_features;
++
+ static NVNGX_RESULT
+ CreateFeature(unsigned int feature, NVNGXParameter *params, unsigned int **out_handle) {
+   auto parameters = static_cast<ParametersImpl *>(params);
+-  if (feature != NVNGX_FEATURE_SUPERSAMPLING) {
++  const DriverCapabilities driver = ProcessDriverCapabilities();
++  if (feature != NVNGX_FEATURE_SUPERSAMPLING && feature != NVNGX_FEATURE_FRAME_GENERATION) {
+     ERR("NGX CreateFeature: feature ", feature, " not handled");
+     return NVNGX_RESULT_FEATURE_NOT_SUPPORTED;
+   }
+-  if (!ProcessDriverUnderstands())
++  if (!(feature == NVNGX_FEATURE_SUPERSAMPLING ? driver.upscale : driver.interpolate))
+     return NVNGX_RESULT_FEATURE_NOT_SUPPORTED;
+   auto f = new VulkanFeature();
+-  f->feature = NVNGX_FEATURE_SUPERSAMPLING;
++  f->feature = (NVNGX_FEATURE)feature;
+   f->id = next_feature_id++;
+   f->width = f->height = 0;
+   f->flag = 0;
++  f->last_evaluate_qpc = 0;
++  f->logged_parameters = false;
+   if (parameters) {
+     parameters->Get(NVNGX_Parameter_Width, &f->width);
+     parameters->Get(NVNGX_Parameter_Height, &f->height);
+     parameters->Get(NVNGX_Parameter_DLSS_Feature_Create_Flags, &f->flag);
+   }
++  if (feature == NVNGX_FEATURE_FRAME_GENERATION)
++    Logger::info(str::format("NGX: created frame generation feature ", f->id));
+   *out_handle = &f->handle;
+   return NVNGX_RESULT_OK;
+ }
+ 
++static void
++PushRequest(void *command_buffer, const akmocl_metalfx_request &rq) {
++  auto push = (PFN_cmdPushConstants)VulkanEntry("vkCmdPushConstants");
++  push(command_buffer, 0, kMetalFXMagic, 0, sizeof(rq), &rq);
++}
++
++// Tells the driver about the features released since the last evaluation.
++static void
++PushReleases(void *command_buffer) {
++  std::vector<uint64_t> ids;
++  {
++    std::lock_guard<std::mutex> lock(released_mutex);
++    ids.swap(released_features);
++  }
++  for (uint64_t id : ids) {
++    akmocl_metalfx_request rq = {};
++    rq.size = sizeof(rq);
++    rq.operation = kMetalFXRelease;
++    rq.feature = id;
++    PushRequest(command_buffer, rq);
++  }
++}
++
++// Everything Streamline gave for one evaluation, once per feature. The first run in a game
++// answers what the evaluation contract leaves open: who submits, whether OutputReal is wanted,
++// and what the textures and scales are.
++static void
++LogFrameGenerationParameters(const ParametersImpl *p, const VulkanFeature *f, void *command_buffer) {
++  auto subrect = [&](const char *name) {
++    return str::format(
++        IntOf(p, str::format("DLSSG.", name, "SubrectBaseX").c_str()), ",",
++        IntOf(p, str::format("DLSSG.", name, "SubrectBaseY").c_str()), " ",
++        IntOf(p, str::format("DLSSG.", name, "SubrectWidth").c_str()), "x",
++        IntOf(p, str::format("DLSSG.", name, "SubrectHeight").c_str())
++    );
++  };
++  Logger::info(str::format(
++      "NGX frame generation ", f->id, ": IsRecording=", IntOf(p, "DLSSG.IsRecording", -1),
++      " commandBuffer=", command_buffer ? 1 : 0, " CmdQueue=", PointerOf(p, "DLSSG.CmdQueue") ? 1 : 0,
++      " CmdAlloc=", PointerOf(p, "DLSSG.CmdAlloc") ? 1 : 0, " FenceEvent=", PointerOf(p, "DLSSG.FenceEvent") ? 1 : 0,
++      " callbacks(signal,wait,signalOnly,waitOnly,flush,submit)=",
++      PointerOf(p, "DLSSG.SyncSignalCallback") ? 1 : 0, PointerOf(p, "DLSSG.SyncWaitCallback") ? 1 : 0,
++      PointerOf(p, "DLSSG.SyncSignalOnlyCallback") ? 1 : 0, PointerOf(p, "DLSSG.SyncWaitOnlyCallback") ? 1 : 0,
++      PointerOf(p, "DLSSG.SyncFlushCallback") ? 1 : 0, PointerOf(p, "DLSSG.QueueSubmitCallback") ? 1 : 0
++  ));
++  Logger::info(str::format(
++      "NGX frame generation ", f->id, ": size ", IntOf(p, "DLSSG.Width"), "x", IntOf(p, "DLSSG.Height"), " internal ",
++      IntOf(p, "DLSSG.InternalWidth"), "x", IntOf(p, "DLSSG.InternalHeight"), " backbufferFormat ",
++      IntOf(p, "DLSSG.BackbufferFormat"), " hdr ", IntOf(p, "DLSSG.ColorBuffersHDR"), " dynamicResolution ",
++      IntOf(p, "DLSSG.DynamicResolution"), " multiFrame ", IntOf(p, "DLSSG.MultiFrameIndex"), "/",
++      IntOf(p, "DLSSG.MultiFrameCount"), " (max ", IntOf(p, "DLSSG.MultiFrameCountMax"), ")"
++  ));
++  Logger::info(str::format(
++      "NGX frame generation ", f->id, ": backbuffer ", PointerOf(p, "DLSSG.Backbuffer") ? 1 : 0, " ",
++      subrect("Backbuffer"), " hudless ", PointerOf(p, "DLSSG.HUDLess") ? 1 : 0, " ", subrect("HUDLess"), " ui ",
++      PointerOf(p, "DLSSG.UI") ? 1 : 0, " ", subrect("UI"), " depth ", PointerOf(p, "DLSSG.Depth") ? 1 : 0, " ",
++      subrect("Depth"), " mvecs ", PointerOf(p, "DLSSG.MVecs") ? 1 : 0, " ", subrect("MVecs"), " outputInterpolated ",
++      PointerOf(p, "DLSSG.OutputInterpolated") ? 1 : 0, " outputReal ", PointerOf(p, "DLSSG.OutputReal") ? 1 : 0
++  ));
++  Logger::info(str::format(
++      "NGX frame generation ", f->id, ": mvecScale ", FloatOf(p, "DLSSG.MvecScaleX"), ",", FloatOf(p, "DLSSG.MvecScaleY"),
++      " mvecJittered ", IntOf(p, "DLSSG.MvecJittered"), " mvecDilated ", IntOf(p, "DLSSG.MvecDilated"),
++      " mvecInvalid ", FloatOf(p, "DLSSG.MvecInvalidValue"), " jitter ", FloatOf(p, "DLSSG.JitterOffsetX"), ",",
++      FloatOf(p, "DLSSG.JitterOffsetY"), " depthInverted ", IntOf(p, "DLSSG.DepthInverted"), " reset ",
++      IntOf(p, "DLSSG.Reset"), " enableInterp ", IntOf(p, "DLSSG.EnableInterp", -1), " camera near/far/fov/aspect ",
++      FloatOf(p, "DLSSG.CameraNear"), "/", FloatOf(p, "DLSSG.CameraFar"), "/", FloatOf(p, "DLSSG.CameraFOV"), "/",
++      FloatOf(p, "DLSSG.CameraAspectRatio"), " evalFlags ", IntOf(p, "DLSSG.EvalFlags")
++  ));
++}
++
++// Frame generation: the finished frame goes in, the frame between it and the last comes out.
++static NVNGX_RESULT
++EvaluateFrameGeneration(void *command_buffer, VulkanFeature *f, const ParametersImpl *p) {
++  if (!f->logged_parameters) {
++    f->logged_parameters = true;
++    LogFrameGenerationParameters(p, f, command_buffer);
++  }
++  if (!command_buffer) {
++    if (IntOf(p, "DLSSG.IsRecording", 1) == 0)
++      ERR("NGX frame generation: IsRecording is 0 and there is no command buffer; Streamline expects the work to be submitted through DLSSG.QueueSubmitCallback, which is not supported");
++    return NVNGX_RESULT_INVALID_PARAMETER;
++  }
++
++  akmocl_metalfx_request rq = {};
++  rq.size = sizeof(rq);
++  rq.operation = kMetalFXFrameInterpolate;
++  rq.feature = f->id;
++  uint64_t backbuffer = ImageOf(p, "DLSSG.Backbuffer");
++  uint64_t hudless = ImageOf(p, "DLSSG.HUDLess");
++  rq.color = backbuffer ? backbuffer : hudless;
++  rq.backbuffer = backbuffer;
++  rq.output = ImageOf(p, "DLSSG.OutputInterpolated");
++  rq.depth = ImageOf(p, "DLSSG.Depth");
++  rq.motion = ImageOf(p, "DLSSG.MVecs");
++  if (!rq.color || !rq.output)
++    return NVNGX_RESULT_INVALID_PARAMETER;
++  // MetalFX warps its colour, so the colour is the frame without the UI when Streamline has one, and the
++  // finished frame goes in as the composited UI texture: MetalFX lays the UI unwarped on the result.
++  // Without a HUD-less copy the finished frame is the colour and there is no UI texture. The real
++  // frame is always the finished one. LMISXH_AKMOCL_FG_UI=0 takes that second path always, for an A/B run.
++  static const bool composite_ui = [] {
++    char value[2] = {};
++    return !(GetEnvironmentVariableA("LMISXH_AKMOCL_FG_UI", value, sizeof(value)) && value[0] == '0');
++  }();
++  if (hudless && backbuffer && composite_ui) {
++    rq.color = hudless;
++    rq.ui = backbuffer;
++    rq.flags |= kMetalFXUIComposited;
++  }
++  rq.output_real = ImageOf(p, "DLSSG.OutputReal");
++  if (!IntOf(p, "DLSSG.EnableInterp", 1))
++    rq.flags |= kMetalFXCopyOnly;
++  if (IntOf(p, "DLSSG.DepthInverted"))
++    rq.flags |= kMetalFXDepthReversed;
++  if (IntOf(p, "DLSSG.Reset") || IntOf(p, "DLSSG.AutomodeOverrideReset"))
++    rq.flags |= kMetalFXResetHistory;
++
++  // Depth and motion are at render size: their subrect, else the render size Streamline reports.
++  uint32_t mvec_width = IntOf(p, "DLSSG.MVecsSubrectWidth");
++  uint32_t mvec_height = IntOf(p, "DLSSG.MVecsSubrectHeight");
++  uint32_t depth_width = IntOf(p, "DLSSG.DepthSubrectWidth", IntOf(p, "DLSSG.InternalWidth"));
++  uint32_t depth_height = IntOf(p, "DLSSG.DepthSubrectHeight", IntOf(p, "DLSSG.InternalHeight"));
++  rq.mvec_width = mvec_width ? mvec_width : depth_width;
++  rq.mvec_height = mvec_height ? mvec_height : depth_height;
++  rq.input_width = depth_width ? depth_width : rq.mvec_width;
++  rq.input_height = depth_height ? depth_height : rq.mvec_height;
++  // Streamline sets MvecScale to the game's scale times the vectors' size: pixels per unit, as MetalFX wants.
++  rq.motion_scale_x = FloatOf(p, "DLSSG.MvecScaleX", 1.0f);
++  rq.motion_scale_y = FloatOf(p, "DLSSG.MvecScaleY", 1.0f);
++  rq.jitter_x = FloatOf(p, "DLSSG.JitterOffsetX");
++  rq.jitter_y = FloatOf(p, "DLSSG.JitterOffsetY");
++  rq.near_plane = FloatOf(p, "DLSSG.CameraNear");
++  rq.far_plane = FloatOf(p, "DLSSG.CameraFar");
++  rq.aspect_ratio = FloatOf(p, "DLSSG.CameraAspectRatio");
++  // The field of view arrives in radians; MetalFX takes degrees.
++  float fov = FloatOf(p, "DLSSG.CameraFOV");
++  rq.field_of_view = fov > 0.0f && fov < 3.2f ? fov * 57.29578f : fov;
++
++  LARGE_INTEGER frequency;
++  QueryPerformanceFrequency(&frequency);
++  int64_t now = Now();
++  float seconds = f->last_evaluate_qpc ? float(double(now - f->last_evaluate_qpc) / double(frequency.QuadPart)) : 1.0f / 60.0f;
++  f->last_evaluate_qpc = now;
++  rq.delta_time = std::clamp(seconds, 1.0f / 240.0f, 1.0f / 20.0f);
++
++  PushReleases(command_buffer);
++  PushRequest(command_buffer, rq);
++  return NVNGX_RESULT_OK;
++}
++
+ static NVNGX_RESULT
+ EvaluateFeature(void *command_buffer, const unsigned int *handle, NVNGXParameter *params) {
+   auto parameters = static_cast<ParametersImpl *>(params);
+   auto f = static_cast<VulkanFeature *>(static_cast<CommonFeature *>((void *)handle));
+-  if (!f || !parameters || !command_buffer)
++  if (!f || !parameters)
+     return NVNGX_RESULT_INVALID_PARAMETER;
+-  if (!ProcessDriverUnderstands())
++  const DriverCapabilities driver = ProcessDriverCapabilities();
++  if (f->feature == NVNGX_FEATURE_FRAME_GENERATION) {
++    if (!driver.interpolate)
++      return NVNGX_RESULT_FEATURE_NOT_SUPPORTED;
++    return EvaluateFrameGeneration(command_buffer, f, parameters);
++  }
++  if (!command_buffer)
++    return NVNGX_RESULT_INVALID_PARAMETER;
++  if (!driver.upscale)
+     return NVNGX_RESULT_FEATURE_NOT_SUPPORTED;
+ 
+   akmocl_metalfx_request rq = {};
+@@ -238,12 +473,11 @@ EvaluateFeature(void *command_buffer, const unsigned int *handle, NVNGXParameter
+   if (reset)
+     rq.flags |= kMetalFXResetHistory;
+ 
+-  auto push = (PFN_cmdPushConstants)VulkanEntry("vkCmdPushConstants");
+-  if (!push) {
++  if (!VulkanEntry("vkCmdPushConstants")) {
+     ERR("NGX EvaluateFeature: vkCmdPushConstants is missing");
+     return NVNGX_RESULT_FAIL;
+   }
+-  push(command_buffer, 0, kMetalFXMagic, 0, sizeof(rq), &rq);
++  PushRequest(command_buffer, rq);
+   return NVNGX_RESULT_OK;
+ }
+ 
+@@ -256,14 +490,15 @@ GetCapabilityParameters(NVNGXParameter **out_params) {
+   if (r != NVNGX_RESULT_OK)
+     return r;
+   NVNGXParameter *p = *out_params;
+-  if (!ProcessDriverUnderstands()) {
++  const DriverCapabilities driver = ProcessDriverCapabilities();
++  if (!driver.upscale) {
+     p->Set("SuperSampling.Available", 0u);
+     p->Set(NVSDK_NGX_EParameter_SuperSampling_Available, 0u);
+     p->Set("SuperSampling.FeatureInitResult", (unsigned int)NVNGX_RESULT_FEATURE_NOT_SUPPORTED);
+   }
+   // Streamline's sl.dlss_g reads FrameGeneration.Available, then FrameInterpolation.Available when
+-  // the first is missing, and stops at zero. Feature 11 itself is only reported, not yet created.
+-  const unsigned int frame_generation = ProcessDriverUnderstands() ? 1u : 0u;
++  // the first is missing, and stops at zero.
++  const unsigned int frame_generation = driver.interpolate ? 1u : 0u;
+   const unsigned int init_result =
+       frame_generation ? 1u : (unsigned int)NVNGX_RESULT_FEATURE_NOT_SUPPORTED;
+   for (const char *prefix : {"FrameGeneration", "FrameInterpolation"}) {
+@@ -281,9 +516,9 @@ static NVNGX_RESULT
+ GetFeatureRequirements(const NVNGX_FeatureDiscoveryInfo *discovery_info, NVNGX_FeatureRequirement *requirement) {
+   if (!requirement || !discovery_info)
+     return NVNGX_RESULT_INVALID_PARAMETER;
+-  if ((discovery_info->FeatureID == NVNGX_FEATURE_SUPERSAMPLING ||
+-       discovery_info->FeatureID == NVNGX_FEATURE_FRAME_GENERATION) &&
+-      ProcessDriverUnderstands()) {
++  const DriverCapabilities driver = ProcessDriverCapabilities();
++  if ((discovery_info->FeatureID == NVNGX_FEATURE_SUPERSAMPLING && driver.upscale) ||
++      (discovery_info->FeatureID == NVNGX_FEATURE_FRAME_GENERATION && driver.interpolate)) {
+     requirement->FeatureSupported = NVNGX_FEATURE_SUPPORT_RESULT_SUPPORTED;
+     requirement->MinHWArchitecture = 0;
+     strcpy_s(requirement->MinOSVersion, "10.0.16299.0");
+@@ -316,7 +551,12 @@ NVSDK_NGX_VULKAN_GetScratchBufferSize(unsigned int feature, const NVNGXParameter
+ 
+ NVNGX_API NVNGX_RESULT
+ NVSDK_NGX_VULKAN_ReleaseFeature(unsigned int *handle) {
+-  delete static_cast<VulkanFeature *>(static_cast<CommonFeature *>((void *)handle));
++  auto f = static_cast<VulkanFeature *>(static_cast<CommonFeature *>((void *)handle));
++  if (f && f->feature == NVNGX_FEATURE_FRAME_GENERATION) {
++    std::lock_guard<std::mutex> lock(released_mutex);
++    released_features.push_back(f->id);
++  }
++  delete f;
+   return NVNGX_RESULT_OK;
+ }
+ 
+-- 
+2.54.0 (Apple Git-157)
+
