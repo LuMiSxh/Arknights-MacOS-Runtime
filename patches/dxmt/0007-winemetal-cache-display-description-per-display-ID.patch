@@ -12,15 +12,16 @@ diff --git a/src/winemetal/unix/winemetal_unix.c b/src/winemetal/unix/winemetal_
 index 11816fd..fffe24c 100644
 --- a/src/winemetal/unix/winemetal_unix.c
 +++ b/src/winemetal/unix/winemetal_unix.c
-@@ -11,6 +11,7 @@
+@@ -11,6 +11,8 @@
  #include "objc/objc-runtime.h"
  #include <bootstrap.h>
  #include <mach/mach_port.h>
++#include <pthread.h>
 +#include <time.h>
  #define WINEMETAL_API
  #include "../winemetal_thunks.h"
  #include "../airconv_thunks.h"
-@@ -2466,36 +2467,83 @@ GetNSScreenForDisplayID(CGDirectDisplayID display_id) {
+@@ -2466,36 +2468,83 @@ GetNSScreenForDisplayID(CGDirectDisplayID display_id) {
    return nil;
  }
  

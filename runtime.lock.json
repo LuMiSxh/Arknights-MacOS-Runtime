@@ -535,11 +535,11 @@
       "files": {
         "native-arm64": {
           "path": "patches/dxmt/0007-winemetal-cache-display-description-per-display-ID.patch",
-          "sha256": "71dccd87e883fd1aad80a7e3905ebc3fbdfe53ef7a02c88d765846d3ae5a3637"
+          "sha256": "aa44e62fc14a7a932b2f2a9f032f36a0c781cf053bd8e5d092ef601511b8393f"
         },
         "rosetta-x86_64": {
           "path": "patches/dxmt/0007-winemetal-cache-display-description-per-display-ID.patch",
-          "sha256": "71dccd87e883fd1aad80a7e3905ebc3fbdfe53ef7a02c88d765846d3ae5a3637"
+          "sha256": "aa44e62fc14a7a932b2f2a9f032f36a0c781cf053bd8e5d092ef601511b8393f"
         }
       }
     },
