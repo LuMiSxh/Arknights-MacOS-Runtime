@@ -100,11 +100,6 @@
           "repository": "https://github.com/3Shain/dxmt.git",
           "commit": "0060b56d03e841f345dd6c261342b43a8cf8ad4a",
           "version": "0.80-438-g0060b56"
-        },
-        "mesa": {
-          "repository": "https://gitlab.freedesktop.org/mesa/mesa.git",
-          "commit": "c47fac21994e67d5fce5da4f79627a3088e9a5b2",
-          "version": "27.0.0-devel-c47fac21"
         }
       },
       "artifact": {
@@ -115,8 +110,7 @@
       "interface": {
         "executables": [
           "bin/wine64",
-          "bin/wineserver",
-          "bin/Endfield"
+          "bin/wineserver"
         ],
         "requiredFiles": [
           "lib/wine/aarch64-unix/libarm64ecfex.so",
@@ -126,9 +120,7 @@
           "lib/wine/aarch64-unix/winemetal.so",
           "lib/wine/aarch64-windows/libarm64ecfex.dll",
           "lib/wine/aarch64-windows/libwow64fex.dll",
-          "lib/wine/aarch64-windows/winemetal.dll",
-          "lib/libvulkan_kosmickrisp.dylib",
-          "lib/wine/aarch64-windows/stepministrator.exe"
+          "lib/wine/aarch64-windows/winemetal.dll"
         ],
         "macDriver": "lib/wine/aarch64-unix/winemac.so",
         "launcher": {
@@ -143,9 +135,7 @@
           "libraries": [
             "d3d10core.dll",
             "d3d11.dll",
-            "dxgi.dll",
-            "nvapi64.dll",
-            "nvngx.dll"
+            "dxgi.dll"
           ]
         },
         "features": {
@@ -462,19 +452,6 @@
       }
     },
     {
-      "number": 2,
-      "id": "dxmt-nvngx-vulkan",
-      "component": "dxmt",
-      "gate": null,
-      "default": true,
-      "files": {
-        "native-arm64": {
-          "path": "patches/dxmt/0002-nvngx-NGX-for-Vulkan-programs-DLSS-super-resolution-.patch",
-          "sha256": "4b839f9f037f3101c38cef4ca1f548335fb1db922c1a14a4c9f23fff868465c7"
-        }
-      }
-    },
-    {
       "number": 3,
       "id": "dxmt-winemetal-objective-c",
       "component": "dxmt",
@@ -497,32 +474,6 @@
         "native-arm64": {
           "path": "patches/dxmt/0004-winemetal-keep-a-window-s-Metal-view-alive-until-its.patch",
           "sha256": "3c6430aae16f25d012d887d739c01be2ed40654147566e663f928eb435d319f3"
-        }
-      }
-    },
-    {
-      "number": 5,
-      "id": "dxmt-nvapi-streamline-gpu",
-      "component": "dxmt",
-      "gate": null,
-      "default": true,
-      "files": {
-        "native-arm64": {
-          "path": "patches/dxmt/0005-nvapi-dxgi-nvngx-answer-Streamline-and-DLSS-G-driver.patch",
-          "sha256": "f0afb1f9fd1ffc7695c3dae366a5bb4c98b22614e18c741bc482da911eb089b7"
-        }
-      }
-    },
-    {
-      "number": 6,
-      "id": "dxmt-nvngx-frame-generation",
-      "component": "dxmt",
-      "gate": null,
-      "default": true,
-      "files": {
-        "native-arm64": {
-          "path": "patches/dxmt/0006-nvngx-DLSS-frame-generation-through-KosmicKrisp-s-Me.patch",
-          "sha256": "75a9567669ac924bd3198a4afc33cb6eb486bd36098e9753789ec38946d22d05"
         }
       }
     },
@@ -553,331 +504,6 @@
         "native-arm64": {
           "path": "wine-build-new/fex/0001-arm64ec-restore-carried-eflags.patch",
           "sha256": "6f4ebc271f043deac6a6938a1980fbe77bb34f09160a1079dabd40982b03d89b"
-        }
-      }
-    },
-    {
-      "number": 1,
-      "id": "kk-keep-allocation-cap",
-      "component": "mesa",
-      "gate": null,
-      "default": true,
-      "files": {
-        "native-arm64": {
-          "path": "patches/kosmickrisp/0001-kk-keep-the-allocation-cap-on-macOS-27.patch",
-          "sha256": "57a8799b840a16773592ae8015d2cdb85727ba93036f62b9b004592d1b1d2f49"
-        }
-      }
-    },
-    {
-      "number": 2,
-      "id": "kk-device-bo-cache",
-      "component": "mesa",
-      "gate": null,
-      "default": true,
-      "files": {
-        "native-arm64": {
-          "path": "patches/kosmickrisp/0002-kk-recycle-freed-BOs-in-a-device-cache.patch",
-          "sha256": "82b7b5a40118c0f860ac16421e0edc0b33cf8ec0fc26edc3e3d827dce4d66b76"
-        }
-      }
-    },
-    {
-      "number": 3,
-      "id": "kk-per-command-buffer-residency",
-      "component": "mesa",
-      "gate": null,
-      "default": true,
-      "files": {
-        "native-arm64": {
-          "path": "patches/kosmickrisp/0003-kk-attach-residency-sets-per-command-buffer.patch",
-          "sha256": "63ecd55ad82aaceaf81230d17fb8a4a765f45f808e307371876f2184b329f416"
-        }
-      }
-    },
-    {
-      "number": 4,
-      "id": "kk-device-scope-barriers",
-      "component": "mesa",
-      "gate": null,
-      "default": true,
-      "files": {
-        "native-arm64": {
-          "path": "patches/kosmickrisp/0004-kk-give-workgroup-barriers-device-scope-when-NIR-ask.patch",
-          "sha256": "2f999df1e3bc8c5f97e2eeab8308c20a180dff4529cbc084267869a04c329970"
-        }
-      }
-    },
-    {
-      "number": 5,
-      "id": "kk-drawable-residency-device-loss",
-      "component": "mesa",
-      "gate": "LMISXH_AKMOCL_KK_MAX_FRAME_LATENCY",
-      "default": true,
-      "files": {
-        "native-arm64": {
-          "path": "patches/kosmickrisp/0005-kk-attach-drawable-residency-bound-frame-latency-and.patch",
-          "sha256": "7b431ec7735780c44cdda5fee1e9ed550051cc8feafc28ddd87c82e31ec50c33"
-        }
-      }
-    },
-    {
-      "number": 6,
-      "id": "kk-atomic-device-fences",
-      "component": "mesa",
-      "gate": null,
-      "default": true,
-      "files": {
-        "native-arm64": {
-          "path": "patches/kosmickrisp/0006-kk-fence-device-memory-around-global-and-image-atomi.patch",
-          "sha256": "3b093b70a272337103454ccb9b33082455374b77be87b853d3d5cd95e317fe7f"
-        }
-      }
-    },
-    {
-      "number": 7,
-      "id": "kk-shader-disk-cache",
-      "component": "mesa",
-      "gate": null,
-      "default": true,
-      "files": {
-        "native-arm64": {
-          "path": "patches/kosmickrisp/0007-kk-keep-compiled-shaders-in-the-Mesa-disk-cache-acro.patch",
-          "sha256": "b16b5724c55cdf1b55fc6bf5f4a0134166e046341e622f252ad7082f89912ef6"
-        }
-      }
-    },
-    {
-      "number": 8,
-      "id": "kk-metal-shader-cache-isolation",
-      "component": "mesa",
-      "gate": "LMISXH_AKMOCL_KK_METAL_CACHE",
-      "default": true,
-      "files": {
-        "native-arm64": {
-          "path": "patches/kosmickrisp/0008-kk-isolate-the-Metal-shader-cache-and-mark-its-FDs-c.patch",
-          "sha256": "91a1f4fd612efcd4ac5f170df2ff26699adf3f40eda230178373fe71a9ec662e"
-        }
-      }
-    },
-    {
-      "number": 9,
-      "id": "kk-relaxed-math-mode",
-      "component": "mesa",
-      "gate": null,
-      "default": true,
-      "files": {
-        "native-arm64": {
-          "path": "patches/kosmickrisp/0009-kk-compile-shaders-with-relaxed-math-mode.patch",
-          "sha256": "6f12fce06eb21bde1fefea0e7c8351afcb3f374fdb6c88c1b5ab7363f1d9adf6"
-        }
-      }
-    },
-    {
-      "number": 10,
-      "id": "kk-aligned-global-vectors",
-      "component": "mesa",
-      "gate": null,
-      "default": true,
-      "files": {
-        "native-arm64": {
-          "path": "patches/kosmickrisp/0010-kk-emit-aligned-non-packed-vectors-for-global-loads-.patch",
-          "sha256": "1676f4982ecfb66cdc2e4f72e3fd207f3da8f0130b51fe1138556b80f0b2d955"
-        }
-      }
-    },
-    {
-      "number": 11,
-      "id": "kk-compact-pipeline-cache",
-      "component": "mesa",
-      "gate": null,
-      "default": true,
-      "files": {
-        "native-arm64": {
-          "path": "patches/kosmickrisp/0011-kk-deduplicate-and-compress-serialized-MSL-in-pipeli.patch",
-          "sha256": "c2bb3ad84833ef8db11d8105075f907a618531d4354745b7b888e8299b6e29d6"
-        }
-      }
-    },
-    {
-      "number": 12,
-      "id": "util-serial-thread-barrier",
-      "component": "mesa",
-      "gate": null,
-      "default": true,
-      "files": {
-        "native-arm64": {
-          "path": "patches/kosmickrisp/0012-util-make-the-emulated-barrier-return-from-one-seria.patch",
-          "sha256": "da46825b6ad1d65a0e5000e37446d6d3d5c55df2cb3f5228257a5ae20fb2fc8c"
-        }
-      }
-    },
-    {
-      "number": 13,
-      "id": "kk-copy-barrier-waits-for-dispatch",
-      "component": "mesa",
-      "gate": null,
-      "default": true,
-      "files": {
-        "native-arm64": {
-          "path": "patches/kosmickrisp/0013-kk-make-a-copy-stage-barrier-also-wait-for-compute-d.patch",
-          "sha256": "50f64918b883ce4c22d4f67dffac741a7a060b6c8b7596f0bf48fb10a39cf0ec"
-        }
-      }
-    },
-    {
-      "number": 14,
-      "id": "kk-release-large-command-allocators",
-      "component": "mesa",
-      "gate": null,
-      "default": true,
-      "files": {
-        "native-arm64": {
-          "path": "patches/kosmickrisp/0014-kk-release-large-Metal-4-command-allocators-instead-.patch",
-          "sha256": "657afbc3d458906f411e16f3779d83d4ce14d8baeba88f91dac4bd9305c237bb"
-        }
-      }
-    },
-    {
-      "number": 15,
-      "id": "kk-msl-declare-at-definition",
-      "component": "mesa",
-      "gate": null,
-      "default": true,
-      "files": {
-        "native-arm64": {
-          "path": "patches/kosmickrisp/0015-kk-declare-MSL-values-where-they-are-defined-not-all.patch",
-          "sha256": "c41b49b83cabd36292d45a5e50d05d100ded8db0511c5a68b088d9f333ea1736"
-        }
-      }
-    },
-    {
-      "number": 16,
-      "id": "kk-lane-atomics-after-subgroup-loops",
-      "component": "mesa",
-      "gate": null,
-      "default": true,
-      "files": {
-        "native-arm64": {
-          "path": "patches/kosmickrisp/0016-kk-use-per-lane-atomic-operands-after-subgroup-loops.patch",
-          "sha256": "f1b9395884bdcc50bbc1bd0265be8c46bae86b9d445395ecc2f337799a65a8f3"
-        }
-      }
-    },
-    {
-      "number": 17,
-      "id": "wsi-metal-layer-retained",
-      "component": "mesa",
-      "gate": null,
-      "default": true,
-      "files": {
-        "native-arm64": {
-          "path": "patches/kosmickrisp/0017-wsi-metal-make-the-surface-and-its-swapchains-keep-a.patch",
-          "sha256": "1aa00eb419d9bbfadcb9f60e5f54fb70f95fe24a57a8a6ea08b2f01a7fc780b7"
-        }
-      }
-    },
-    {
-      "number": 18,
-      "id": "kk-report-configured-gpu",
-      "component": "mesa",
-      "gate": "LMISXH_AKMOCL_KK_GPU_VENDOR_ID",
-      "default": false,
-      "files": {
-        "native-arm64": {
-          "path": "patches/kosmickrisp/0018-kk-report-the-GPU-a-prefix-asks-for-except-to-vkd3d.patch",
-          "sha256": "8b9e20a414120e3c18130606c024328be8bbbb3c493e4b36126fc1ffbbe3a907"
-        }
-      }
-    },
-    {
-      "number": 19,
-      "id": "kk-metalfx-temporal-scaler",
-      "component": "mesa",
-      "gate": null,
-      "default": true,
-      "files": {
-        "native-arm64": {
-          "path": "patches/kosmickrisp/0019-kk-MetalFX-temporal-scaler-as-a-command-for-DLSS-sup.patch",
-          "sha256": "12066230f8fc3f86e03013b29435fa0e11ce48a51769101d5e2ef4d57ee5e10f"
-        }
-      }
-    },
-    {
-      "number": 20,
-      "id": "kk-streamline-extensions-and-queues",
-      "component": "mesa",
-      "gate": "LMISXH_AKMOCL_KK_GPU_VENDOR_ID",
-      "default": false,
-      "files": {
-        "native-arm64": {
-          "path": "patches/kosmickrisp/0020-kk-advertise-NVIDIA-Streamline-extensions-and-four-g.patch",
-          "sha256": "827c32caea0dc8f7978efcd505f1d5c7f82cef36e4159c83ab9e3a897b782083"
-        }
-      }
-    },
-    {
-      "number": 21,
-      "id": "kk-metalfx-frame-interpolator",
-      "component": "mesa",
-      "gate": "LMISXH_AKMOCL_KK_GPU_VENDOR_ID",
-      "default": false,
-      "files": {
-        "native-arm64": {
-          "path": "patches/kosmickrisp/0021-kk-MetalFX-frame-interpolator-as-a-command-for-DLSS-.patch",
-          "sha256": "a3d5a312eea075d5460be6e6d186a08155838e97e00e7f45c895ceee3486edc4"
-        }
-      }
-    },
-    {
-      "number": 22,
-      "id": "present-latency-ungated",
-      "component": "mesa",
-      "gate": null,
-      "default": true,
-      "files": {
-        "native-arm64": {
-          "path": "patches/kosmickrisp/0022-kk-count-a-present-as-in-flight-only-when-the-GPU-ca.patch",
-          "sha256": "83e0c06f54d385a7bde298c3ac639faf88f2f62be29c256904e3cbb488131568"
-        }
-      }
-    },
-    {
-      "number": 23,
-      "id": "present-latency-stall-breaker",
-      "component": "mesa",
-      "gate": null,
-      "default": true,
-      "files": {
-        "native-arm64": {
-          "path": "patches/kosmickrisp/0023-kk-stop-bounding-the-frames-in-flight-when-a-present.patch",
-          "sha256": "219907c4609e1c98075efaca35d6895fe2b5b3298b42ca94ac8af7a7fbb3bbfc"
-        }
-      }
-    },
-    {
-      "number": 24,
-      "id": "wsi-latest-present",
-      "component": "mesa",
-      "gate": null,
-      "default": true,
-      "files": {
-        "native-arm64": {
-          "path": "patches/kosmickrisp/0024-kk-wsi-take-drawables-at-present-and-show-the-latest.patch",
-          "sha256": "9efb84ecc69ff3571164509666517b67eb4e41e18d2b60955b2fdc47d2e677c1"
-        }
-      }
-    },
-    {
-      "number": 25,
-      "id": "metalfx-interpolation-edge-pass",
-      "component": "mesa",
-      "gate": null,
-      "default": true,
-      "files": {
-        "native-arm64": {
-          "path": "patches/kosmickrisp/0025-kk-reproject-the-screen-edges-of-an-interpolated-fra.patch",
-          "sha256": "880a2ef97b5f19189b6790269fb790b7eaccd37819510db7458dfb90fe0e9267"
         }
       }
     }

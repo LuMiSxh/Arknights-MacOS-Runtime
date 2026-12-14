@@ -54,8 +54,6 @@ def test_verify_dxmt_install_requires_every_payload(tmp_path):
         "aarch64-windows/d3d10core.dll",
         "aarch64-windows/d3d11.dll",
         "aarch64-windows/dxgi.dll",
-        "aarch64-windows/nvapi64.dll",
-        "aarch64-windows/nvngx.dll",
         "aarch64-windows/winemetal.dll",
     )
     for name in names:

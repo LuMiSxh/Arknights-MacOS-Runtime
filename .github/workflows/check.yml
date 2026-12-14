@@ -46,7 +46,7 @@ jobs:
             - name: Apply patches
               run: uv run --locked --no-dev -m scripts lock prepare
 
-    patches-mesa:
+    patches-arm64-dxmt:
         runs-on: ubuntu-24.04
         timeout-minutes: 20
         steps:
@@ -56,5 +56,5 @@ jobs:
             - name: Install uv
               uses: astral-sh/setup-uv@v10.0.1
 
-            - name: Apply native-arm64 Mesa patches
-              run: uv run --locked --no-dev -m scripts lock prepare --target native-arm64 --component mesa
+            - name: Apply native-arm64 DXMT patches
+              run: uv run --locked --no-dev -m scripts lock prepare --target native-arm64 --component dxmt

@@ -21,7 +21,6 @@ from scripts.lock.parse import load_lock
 
 MAXIMUM_RESPONSE_BYTES = 1_048_576
 SHA_PATTERN = re.compile(r"^[0-9a-f]{40}$")
-GITLAB_HOSTS = frozenset({"gitlab.winehq.org", "gitlab.freedesktop.org"})
 
 
 @dataclass(frozen=True)
@@ -50,8 +49,8 @@ def api_urls(source: SourcePin) -> tuple[str, str]:
     if parsed.hostname == "github.com":
         repository = f"https://api.github.com/repos/{project}"
         return repository, f"{repository}/commits/{source.commit}"
-    if parsed.hostname in GITLAB_HOSTS:
-        repository = f"https://{parsed.hostname}/api/v4/projects/" + quote(
+    if parsed.hostname == "gitlab.winehq.org":
+        repository = "https://gitlab.winehq.org/api/v4/projects/" + quote(
             project, safe=""
         )
         return repository, f"{repository}/repository/commits/{source.commit}"
@@ -60,7 +59,7 @@ def api_urls(source: SourcePin) -> tuple[str, str]:
 
 def _head_url(repository_api: str, repository: str, branch: str) -> str:
     suffix = f"commits/{quote(branch, safe='')}"
-    if urlparse(repository).hostname in GITLAB_HOSTS:
+    if urlparse(repository).hostname == "gitlab.winehq.org":
         suffix = f"repository/{suffix}"
     return f"{repository_api}/{suffix}"
 
@@ -80,7 +79,7 @@ def _string(value: object, field: str) -> str:
 
 
 def _commit_id(value: object, repository: str) -> str:
-    field = "id" if urlparse(repository).hostname in GITLAB_HOSTS else "sha"
+    field = "id" if urlparse(repository).hostname == "gitlab.winehq.org" else "sha"
     return _string(value, field)
 
 

@@ -133,7 +133,6 @@ def runtime_fragment(
     runtime_lock: dict[str, Any],
     wine: dict[str, Any],
     dxmt: dict[str, Any],
-    mesa: dict[str, Any] | None = None,
     runtime_archive: Path,
     source_archive: Path,
     validation: dict[str, Any],
@@ -147,7 +146,7 @@ def runtime_fragment(
 
     if COMMIT_PATTERN.fullmatch(source_commit) is None:
         raise ProvenanceInputError("release commit must be a full commit hash")
-    fragment: dict[str, Any] = {
+    return {
         "target": target.name,
         "arch": target.arch,
         "version": version,
@@ -160,9 +159,6 @@ def runtime_fragment(
         "validation": validation,
         "buildToolchain": build_toolchain,
     }
-    if mesa is not None:
-        fragment["mesa"] = mesa
-    return fragment
 
 
 def write_fragment(path: Path, fragment: dict[str, Any]) -> Path:

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MPL-2.0
 
-"""The native-arm64 lane: external Wine, ARM64EC DXMT, KosmicKrisp, and stepministrator.
+"""The native-arm64 lane: Wine from the external catalog and DXMT built for ARM64EC.
 
 The catalog URL comes from `ARM64_RUNTIME_CATALOG_URL` and is never printed.
 The build fetches exactly the catalog release that `runtime.lock.json` pins.
@@ -20,8 +20,6 @@ from scripts.lanes import Target, inventory_name
 from scripts.lanes.arm64_assemble import assemble, verify_interface
 from scripts.lanes.arm64_dxmt import build_dxmt_arm64
 from scripts.lanes.arm64_external import fetch_target, require_external_lock
-from scripts.lanes.arm64_mesa import build_kosmickrisp_arm64
-from scripts.lanes.arm64_stepministrator import build_stepministrator
 from scripts.lanes.inventory import write_inventory
 from scripts.lanes.package import package_runtime
 from scripts.lock.model import LOCK_PATH
@@ -40,8 +38,7 @@ TARGET = Target(
 # Repository paths that the corresponding-source archive carries.
 SOURCE_REPOSITORY_MEMBERS = (
     "wine-build-new",
-    "patches/kosmickrisp",
-    "helpers",
+    "patches/dxmt",
     "runtime.lock.json",
     "docs/arm/README.md",
 )
@@ -63,8 +60,6 @@ def build_runtime(
     root.mkdir(parents=True, exist_ok=True)
     artifact = fetch_target(lane, root / "incoming")
     install = build_dxmt_arm64(builder, lock, TARGET, lane, root)
-    stepministrator_exe = build_stepministrator(builder, root)
-    mesa_install = build_kosmickrisp_arm64(builder, lock, lane, root)
 
     libraries = root / "Libraries"
     for stale in (libraries, root / "Licenses"):
@@ -77,8 +72,6 @@ def build_runtime(
         libraries,
         root,
         lane.interface,
-        mesa_root=mesa_install,
-        stepministrator_exe=stepministrator_exe,
     )
     verify_interface(libraries, lane.interface)
 
@@ -124,11 +117,6 @@ def build_runtime(
             "repository": lane.sources["dxmt"].repository,
             "commit": lane.sources["dxmt"].commit,
             "version": lane.sources["dxmt"].version,
-        },
-        mesa={
-            "repository": lane.sources["mesa"].repository,
-            "commit": lane.sources["mesa"].commit,
-            "version": lane.sources["mesa"].version,
         },
         source_commit=source_commit,
     )

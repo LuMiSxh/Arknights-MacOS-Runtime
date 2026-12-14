@@ -34,7 +34,7 @@ The workflow has these jobs:
 | `smoke-x86_64` | `build-x86_64` ran                    | Boots a prefix and creates a Direct3D 11 device from the built runtime on `macos-15` and `macos-26`.                |
 | `build-arm64`  | ARM64 lane must be built              | Builds the ARM64 lane on `macos-26` in the `release-arm64` environment.                                             |
 | `reuse-arm64`  | ARM64 lane is unchanged in `release`  | Downloads, checksum-verifies, and re-stamps the unchanged ARM64 lane from the previous published release.           |
-| `smoke-arm64`  | `build-arm64` ran                     | Boots a fresh prefix, verifies both signed loaders and bundled components, and checks `x18` on `macos-26`.          |
+| `smoke-arm64`  | `build-arm64` ran                     | Boots a fresh prefix, checks the loader entitlement and `x18` on `macos-26`.          |
 | `combine`      | `release` channel                     | Verifies the lane outputs and writes one `provenance.json` and one `THIRD-PARTY-NOTICES.txt`.                       |
 | `deltas`       | `release` channel                     | Writes delta archives from recent releases. Best effort: a failure does not block `publish`.                        |
 | `recheck`      | `release` channel                     | Checks again that the tag and release do not exist before `publish`.                                                |
@@ -62,20 +62,18 @@ A candidate creates no tag and no release. The x86_64 lane runs from any branch.
 
 ## ARM64 lane
 
-The ARM64 lane ships an external Wine tree and builds DXMT, KosmicKrisp (Mesa), and `stepministrator.exe` in the workflow. The catalog URL is the only secret. Store it as the repository secret `ARM64_RUNTIME_CATALOG_URL`. The `release-arm64` environment scopes the `build-arm64` job; restrict it to `main`, `release/*`, and `version-*`. Candidates of this lane also use that environment, so dispatch them from an allowed branch.
+The ARM64 lane ships an external Wine tree and builds DXMT in the workflow. The catalog URL is the only secret. Store it as the repository secret `ARM64_RUNTIME_CATALOG_URL`. The `release-arm64` environment scopes the `build-arm64` job; restrict it to `main`, `release/*`, and `version-*`. Candidates of this lane also use that environment, so dispatch them from an allowed branch.
 
 `shared.toolchain.llvmMingw` in `runtime.lock.json` pins the llvm-mingw release URL and SHA-256. The repository variables `LLVM_MINGW_URL` and `LLVM_MINGW_SHA256` apply only when the lock has no pin. They are public build inputs, not secrets.
 
 1. To use a newer catalog release, run `just pins update --only wine-arm64` and commit the lock. Then dispatch **Runtime Build** as described above.
 2. The workflow fetches the release that the lock pins, verifies its SHA-256, and extracts it. A SHA-256 change under the same id fails the build until you re-pin. The catalog and archive URLs never appear in output, assets, or provenance.
 3. `scripts/lanes/arm64_dxmt.py` builds DXMT from `lanes.native-arm64.sources.dxmt` for ARM64EC with `MACOSX_DEPLOYMENT_TARGET=26.5`. It needs the fetched Wine artifact, so the lane fetches Wine first.
-4. `scripts/lanes/arm64_stepministrator.py` compiles `helpers/stepministrator/stepministrator.c` with `aarch64-w64-mingw32-clang` as a native AArch64 GUI PE32+ executable.
-5. `scripts/lanes/arm64_mesa.py` builds Mesa KosmicKrisp in two stages: a cacheable host `mesa_clc` stage and a portable `libvulkan_kosmickrisp.dylib` target stage at `MACOSX_DEPLOYMENT_TARGET=26.5`.
-6. `scripts/lanes/arm64_assemble.py` repacks the client tree as `Libraries/Wine`, `Libraries/DXMT`, `Licenses/`, and `NOTICE.md`. It renames the signed loader bundle to `Arknights.app` and duplicates it verbatim as `Arknights Endfield.app`. Both keep their Developer ID signature.
-7. `just build native-arm64 0.9.0 release` validates the tree and runs the release gates. The gate requires `inheritedMachOAboveTarget` to be `0`. Check the validation report before you publish.
-8. The release is normal, not a prerelease. Its notes name the selected catalog release.
-9. The release assets are, for each lane, the runtime archive, the runtime manifest, the inventory, and the corresponding source archive. The runtime archive is `.tar.xz` with one `Runtime/` root (archive schema 3). Delta archives are described in [Deltas](#deltas). The release also has `provenance.json`, `THIRD-PARTY-NOTICES.txt`, and one `SHA256SUMS` for all assets. [The runtime format](runtime-format.md) lists the exact names. The ARM64 source archive contains `wine-build-new`, `patches/kosmickrisp`, `helpers`, `runtime.lock.json`, and `docs/arm/README.md`.
-10. Inspect and test those exact assets. Publish the unchanged draft only after the source, notice, and manual compatibility review.
+4. `scripts/lanes/arm64_assemble.py` repacks the client tree as `Libraries/Wine`, `Libraries/DXMT`, `Licenses/`, and `NOTICE.md`. The signed loader bundle is renamed to `Arknights.app`. It keeps its Developer ID signature.
+5. `just build native-arm64 0.9.0 release` validates the tree and runs the release gates. The gate requires `inheritedMachOAboveTarget` to be `0`. Check the validation report before you publish.
+6. The release is normal, not a prerelease. Its notes name the selected catalog release.
+7. The release assets are, for each lane, the runtime archive, the runtime manifest, the inventory, and the corresponding source archive. The runtime archive is `.tar.xz` with one `Runtime/` root (archive schema 3). Delta archives are described in [Deltas](#deltas). The release also has `provenance.json`, `THIRD-PARTY-NOTICES.txt`, and one `SHA256SUMS` for all assets. [The runtime format](runtime-format.md) lists the exact names. The ARM64 source archive contains `wine-build-new`, `patches/dxmt`, `runtime.lock.json`, and `docs/arm/README.md`.
+8. Inspect and test those exact assets. Publish the unchanged draft only after the source, notice, and manual compatibility review.
 
 The release notes and `provenance.json` credit `https://github.com/riverfog7/wine-build-new`. The release notes name the selected catalog release. `provenance.json` records its id, SHA-256, and size under the `native-arm64` entry's `wine.artifact` field. The ARM runtime archive and corresponding source archive form one immutable versioned contract. The client pins the archive URL and SHA-256.
 
@@ -100,4 +98,4 @@ The `publish` job creates a build provenance attestation for every release asset
 3. Run `gh attestation verify runtime-x86_64.tar.xz --repo LuMiSxh/Arknights-MacOS-Runtime`.
 4. Trust the asset only if the command succeeds.
 
-The `provenance.json` asset merges one fragment per lane. Each fragment records the build commit, the resolved runtime lock (including `laneInputSha256`), the validation report, the Wine, DXMT, and Mesa repository and commit, the archive hashes, and the build toolchain. The toolchain lists the Homebrew packages, Xcode, and macOS SDK of the build host. The build does not pin these tools.
+The `provenance.json` asset merges one fragment per lane. Each fragment records the build commit, the resolved runtime lock (including `laneInputSha256`), the validation report, the Wine and DXMT repository and commit, the archive hashes, and the build toolchain. The toolchain lists the Homebrew packages, Xcode, and macOS SDK of the build host. The build does not pin these tools.

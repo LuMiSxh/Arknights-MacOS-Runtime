@@ -49,8 +49,6 @@ def meson_setup_command(
         str(native_file),
         f"-Dnative_llvm_path={llvm}",
         f"-Dwine_build_path={wine_build}",
-        "-Denable_nvapi=true",
-        "-Denable_nvngx=true",
         "--buildtype",
         "release",
         "--prefix",

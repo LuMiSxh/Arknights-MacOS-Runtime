@@ -12,7 +12,7 @@ from scripts.lock.parse import load_lock
 from scripts.lock.patches import lane_patches
 
 BUILD_ROOT = ROOT / ".build"
-EXTERNAL_LOCAL_COMPONENTS = frozenset({"mesa"})
+EXTERNAL_LOCAL_COMPONENTS = frozenset({"dxmt"})
 
 
 def _run(*command: str, cwd: Path | None = None) -> None:
