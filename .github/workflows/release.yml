@@ -366,19 +366,7 @@ jobs:
               run: just check
 
             - name: Install build tools
-              run: brew install ccache llvm llvm@15 spirv-llvm-translator spirv-tools meson ninja bison flex pkg-config
-
-            - name: Compute Mesa cache keys
-              id: mesa-cache
-              shell: bash
-              run: |
-                  set -euo pipefail
-                  mesa_commit="$(jq -r '.lanes["native-arm64"].sources.mesa.commit' runtime.lock.json)"
-                  llvm_version="$("$(brew --prefix llvm)/bin/llvm-config" --version)"
-                  {
-                    echo "mesa_commit=$mesa_commit"
-                    echo "llvm_version=$llvm_version"
-                  } >> "$GITHUB_OUTPUT"
+              run: brew install ccache llvm@15 meson ninja bison flex pkg-config
 
             - name: Restore compiler cache
               uses: actions/cache@v4.3.0
@@ -396,20 +384,6 @@ jobs:
                       ${{ github.workspace }}/.build/arm64/wine-build-source
                       ${{ github.workspace }}/.build/arm64/dxmt-source
                   key: ${{ runner.os }}-${{ runner.arch }}-arm64-sources-${{ hashFiles('runtime.lock.json') }}
-
-            - name: Restore pinned Mesa source
-              uses: actions/cache@v4.3.0
-              with:
-                  path: ${{ github.workspace }}/.build/arm64/mesa-source
-                  key: ${{ runner.os }}-${{ runner.arch }}-arm64-mesa-source-${{ steps.mesa-cache.outputs.mesa_commit }}
-                  restore-keys: |
-                      ${{ runner.os }}-${{ runner.arch }}-arm64-mesa-source-
-
-            - name: Restore host mesa_clc tools
-              uses: actions/cache@v4.3.0
-              with:
-                  path: ${{ github.workspace }}/.build/arm64/mesa-clc-install
-                  key: ${{ runner.os }}-${{ runner.arch }}-arm64-mesa-clc-${{ steps.mesa-cache.outputs.mesa_commit }}-${{ steps.mesa-cache.outputs.llvm_version }}
 
             - name: Restore the llvm-mingw archive
               uses: actions/cache@v4.3.0
@@ -559,7 +533,7 @@ jobs:
                   name: runtime-native-arm64
                   path: ${{ runner.temp }}/artifact
 
-            - name: Extract the runtime and verify loaders and bundled components
+            - name: Extract the runtime and print the loader entitlements
               shell: bash
               run: |
                   set -euo pipefail
@@ -570,32 +544,14 @@ jobs:
                   tar -xJf "$archive" -C "$runtime_dir"
                   xattr -dr com.apple.quarantine "$runtime_dir" || true
                   wine="$(find "$runtime_dir" -path '*/bin/wine64' -print -quit)"
-                  endfield="$(find "$runtime_dir" -path '*/bin/Endfield' -print -quit)"
                   if [ -z "$wine" ]; then
                       echo "::error::the ARM64 runtime has no bin/wine64"
                       exit 1
                   fi
-                  if [ -z "$endfield" ]; then
-                      echo "::error::the ARM64 runtime has no bin/Endfield"
-                      exit 1
-                  fi
-                  runtime_root="$(dirname "$(dirname "$wine")")"
-                  for required in \
-                      "lib/libvulkan_kosmickrisp.dylib" \
-                      "share/vulkan/icd.d/kosmickrisp_mesa_icd.aarch64.json" \
-                      "lib/wine/aarch64-windows/stepministrator.exe"; do
-                      if [ ! -f "$runtime_root/$required" ]; then
-                          echo "::error::the ARM64 runtime is missing $required"
-                          exit 1
-                      fi
-                  done
-                  ls -l "$wine" "$endfield"
+                  ls -l "$wine"
                   codesign -d --entitlements :- "$wine" > "$log_dir/entitlements.txt" 2>&1 || true
-                  codesign -d --entitlements :- "$endfield" > "$log_dir/endfield-entitlements.txt" 2>&1 || true
-                  echo "entitlements (wine64):"
+                  echo "entitlements:"
                   cat "$log_dir/entitlements.txt"
-                  echo "entitlements (Endfield):"
-                  cat "$log_dir/endfield-entitlements.txt"
 
             - name: Boot a prefix and run cmd /c ver
               shell: bash
@@ -620,18 +576,16 @@ jobs:
                   stack_overflow="$(grep -h -c 'stack overflow' "$log_dir"/*.log 2>/dev/null | awk '{sum += $1} END {print sum + 0}')"
                   entitlement="$(grep -c 'com.apple.developer.cross-architecture-support' "$log_dir/entitlements.txt" 2>/dev/null)"
                   entitlement="${entitlement:-0}"
-                  endfield_entitlement="$(grep -c 'com.apple.developer.cross-architecture-support' "$log_dir/endfield-entitlements.txt" 2>/dev/null)"
-                  endfield_entitlement="${endfield_entitlement:-0}"
                   ver_line="$(grep -m 1 'Microsoft Windows' "$log_dir/ver.log" 2>/dev/null)"
-                  result="RESULT runner=$RUNNER_LABEL wineboot=$wineboot_rc ver=$ver_rc x18_unavailable=$x18_unavailable stack_overflow=$stack_overflow entitlement=$entitlement endfield_entitlement=$endfield_entitlement ver=[$ver_line]"
+                  result="RESULT runner=$RUNNER_LABEL wineboot=$wineboot_rc ver=$ver_rc x18_unavailable=$x18_unavailable stack_overflow=$stack_overflow entitlement=$entitlement ver=[$ver_line]"
                   echo "$result" | tee -a "$log_dir/result.txt" >> "$GITHUB_STEP_SUMMARY"
                   # A runtime that cannot boot a prefix, report its version, or keep x18 must not ship.
                   if [ "$wineboot_rc" -ne 0 ] || [ "$ver_rc" -ne 0 ] || [ "$x18_unavailable" -ne 0 ] || [ "$stack_overflow" -ne 0 ]; then
                       echo "::error::ARM64 smoke failed on $RUNNER_LABEL: $result"
                       exit 1
                   fi
-                  if [ "$entitlement" -eq 0 ] || [ "$endfield_entitlement" -eq 0 ]; then
-                      echo "::error::an ARM64 loader lacks com.apple.developer.cross-architecture-support"
+                  if [ "$entitlement" -eq 0 ]; then
+                      echo "::error::the ARM64 loader lacks com.apple.developer.cross-architecture-support"
                       exit 1
                   fi
 

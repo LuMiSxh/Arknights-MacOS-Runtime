@@ -4,8 +4,7 @@
 
 Each runtime lane computes a SHA-256 over the exact slice of `runtime.lock.json`,
 license metadata, and repository source/build files that affect that lane's output.
-A change confined to one lane (for example a KosmicKrisp patch or `native-arm64`
-assembly script) leaves the other lane's fingerprint unchanged so a release can reuse
+A change confined to one lane (for example a `native-arm64` assembly script) leaves the other lane's fingerprint unchanged so a release can reuse
 the unchanged lane's verified artifacts from the previous published release.
 """
 
@@ -41,8 +40,6 @@ LANE_FILES: dict[str, tuple[str, ...]] = {
         "scripts/lanes/arm64_assemble.py",
         "scripts/lanes/arm64_dxmt.py",
         "scripts/lanes/arm64_external.py",
-        "scripts/lanes/arm64_mesa.py",
-        "scripts/lanes/arm64_stepministrator.py",
         "pyproject.toml",
         "uv.lock",
         "docs/arm/README.md",
@@ -51,10 +48,7 @@ LANE_FILES: dict[str, tuple[str, ...]] = {
 
 LANE_DIRECTORIES: dict[str, tuple[str, ...]] = {
     "rosetta-x86_64": (),
-    "native-arm64": (
-        "helpers/stepministrator",
-        "wine-build-new",
-    ),
+    "native-arm64": ("wine-build-new",),
 }
 
 LANE_SHARED_LOCK_KEYS: dict[str, tuple[str, ...]] = {

@@ -62,12 +62,9 @@ def _provenance(fragment: dict[str, Any], lock: Lock) -> dict[str, str]:
     if external is not None:
         provenance["externalBuildRepository"] = external["repository"]
         provenance["externalBuildCommit"] = external["commit"]
-    for name in ("wine", "dxmt", "mesa"):
-        component = fragment.get(name)
-        if not isinstance(component, dict):
-            continue
-        provenance[f"{name}Repository"] = _repository(component["repository"])
-        provenance[f"{name}Commit"] = component["commit"]
+    for name in ("wine", "dxmt"):
+        provenance[f"{name}Repository"] = _repository(fragment[name]["repository"])
+        provenance[f"{name}Commit"] = fragment[name]["commit"]
     if lane.base is not None:
         moltenvk = lane.base.provenance["moltenvk"]
         provenance["moltenvkRepository"] = _repository(moltenvk.repository)
@@ -96,8 +93,8 @@ def build_manifest(
     lane = lock.lane(target)
     components = {
         name: fragment[name]["version"]
-        for name in ("wine", "dxmt", "mesa")
-        if isinstance(fragment.get(name), dict) and fragment[name].get("version")
+        for name in ("wine", "dxmt")
+        if fragment[name].get("version")
     }
     return {
         "schemaVersion": SCHEMA_VERSION,

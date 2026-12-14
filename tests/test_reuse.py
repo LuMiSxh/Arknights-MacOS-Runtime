@@ -26,13 +26,11 @@ def _write_repo(root: Path) -> Path:
     for relative, content in {
         "scripts/build_common.py": 'NIX_PACKAGES = ("freetype",)\n',
         "scripts/lanes/x86_64.py": "x86 = 1\n",
-        "scripts/lanes/arm64_mesa.py": "mesa = 1\n",
-        "helpers/stepministrator/stepministrator.c": "int main(void) { return 0; }\n",
+        "scripts/lanes/arm64_dxmt.py": "dxmt = 1\n",
         "LICENSES/Wine-LGPL-2.1.txt": "wine\n",
         "LICENSES/DXMT-LGPL-2.1.txt": "dxmt\n",
         "LICENSES/runtime/Apache-2.0.txt": "apache\n",
         "LICENSES/runtime/MIT.txt": "mit\n",
-        "LICENSES/notices/mesa.txt": "mesa notice\n",
     }.items():
         path = root / relative
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -75,16 +73,6 @@ def _write_repo(root: Path) -> Path:
                 "source": "https://github.com/example/fex",
                 "status": "verified",
                 "files": ["runtime/MIT.txt"],
-                "targets": ["native-arm64"],
-            },
-            {
-                "name": "Mesa",
-                "version": "27.0.0",
-                "spdx": "MIT",
-                "source": "https://gitlab.freedesktop.org/mesa/mesa",
-                "status": "verified",
-                "files": ["runtime/MIT.txt"],
-                "notice": "notices/mesa.txt",
                 "targets": ["native-arm64"],
             },
             {
@@ -162,19 +150,19 @@ def test_lane_fingerprint_isolates_arm64_and_x86_64_changes(tmp_path):
     arm_before = lane_fingerprint(tmp_path, "native-arm64")
 
     # Arm64-only change leaves x86_64 untouched.
-    (tmp_path / "helpers/stepministrator/stepministrator.c").write_text(
-        "int main(void) { return 1; }\n", encoding="utf-8"
+    (tmp_path / "scripts/lanes/arm64_dxmt.py").write_text(
+        "dxmt = 2\n", encoding="utf-8"
     )
     assert lane_fingerprint(tmp_path, "rosetta-x86_64") == x86_before
     assert lane_fingerprint(tmp_path, "native-arm64") != arm_before
 
-    arm_after_helper = lane_fingerprint(tmp_path, "native-arm64")
+    arm_after_arm_change = lane_fingerprint(tmp_path, "native-arm64")
     # Shared change invalidates both lanes.
     (tmp_path / "scripts/build_common.py").write_text(
         'NIX_PACKAGES = ("freetype",)\n# updated\n', encoding="utf-8"
     )
     assert lane_fingerprint(tmp_path, "rosetta-x86_64") != x86_before
-    assert lane_fingerprint(tmp_path, "native-arm64") != arm_after_helper
+    assert lane_fingerprint(tmp_path, "native-arm64") != arm_after_arm_change
 
 
 def test_select_candidate_release_respects_channel_stability():
