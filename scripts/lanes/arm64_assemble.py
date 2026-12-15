@@ -13,10 +13,13 @@ rewrites bytes inside it.
 import os
 import re
 import shutil
+from collections.abc import Iterable
 from pathlib import Path, PurePosixPath
 
 from scripts.build_common import ROOT, WINE_BUILD_NEW_REPOSITORY, clear_dos_stub
-from scripts.lock.model import Interface
+from scripts.lib.artifact import sha256
+from scripts.lib.console import info
+from scripts.lock.model import BinaryPatch, Interface
 from scripts.release.licenses import EXTERNAL_NOTICE_FILES
 
 _WINDOWS_DRIVE = re.compile(r"^[A-Za-z]:")
@@ -231,3 +234,42 @@ def verify_interface(libraries: Path, interface: Interface) -> None:
         path = libraries / relative
         if not path.exists():
             raise AssemblyError(f"assembled tree is missing: {relative}")
+
+
+class BinaryPatchError(RuntimeError):
+    pass
+
+
+def apply_binary_patches(wine_root: Path, patches: Iterable[BinaryPatch]) -> None:
+    """Patch files under `wine_root` in place. Raise before writing on any mismatch.
+
+    A binary patch is a stopgap for a fix that the external build does not carry yet. The
+    pinned input and output hashes make a different catalog build fail the lane instead of
+    shipping a wrong or missing fix.
+    """
+
+    for patch in patches:
+        path = wine_root / patch.path
+        if path.is_symlink() or not path.is_file():
+            raise BinaryPatchError(f"{patch.id}: {patch.path} is not a regular file")
+        actual = sha256(path)
+        if actual != patch.sha256_before:
+            raise BinaryPatchError(
+                f"{patch.id}: {patch.path} has SHA-256 {actual}, "
+                f"expected {patch.sha256_before}"
+            )
+        data = bytearray(path.read_bytes())
+        end = patch.offset + len(patch.before)
+        if data[patch.offset : end] != patch.before:
+            raise BinaryPatchError(
+                f"{patch.id}: unexpected bytes at offset {patch.offset:#x}"
+            )
+        data[patch.offset : end] = patch.after
+        path.write_bytes(data)
+        actual = sha256(path)
+        if actual != patch.sha256_after:
+            raise BinaryPatchError(
+                f"{patch.id}: patched {patch.path} has SHA-256 {actual}, "
+                f"expected {patch.sha256_after}"
+            )
+        info(f"Applied binary patch {patch.id}")

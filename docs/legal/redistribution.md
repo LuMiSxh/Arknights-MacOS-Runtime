@@ -15,7 +15,7 @@ The clean release build starts with an empty `Libraries/` directory. It installs
     - Linked code: DXMT links LLVM 15 (Apache-2.0 WITH LLVM-exception) into `winemetal.so`. See [`LICENSES/notices/llvm.txt`](../../LICENSES/notices/llvm.txt). The `-static` link flag probably puts libstdc++, libgcc, and the mingw-w64 runtime into the DXMT DLLs. This is an inference from the link flag. The binaries are not verified. The expected licenses are `ZPL-2.1`, `MIT` (winpthreads), and `GPL-3.0-or-later WITH GCC-exception-3.1`. See [`LICENSES/notices/dxmt-toolchain.txt`](../../LICENSES/notices/dxmt-toolchain.txt).
     - Source obligation: Ship complete corresponding source for the modified build and the LGPL-2.1 text. The source archive contains the DXMT source.
 - FEX: x86_64 emulator for the native ARM64 lane.
-    - Pinned source: [`FEX-Emu/FEX@14c92681`](https://github.com/FEX-Emu/FEX/tree/14c92681f4d62cf84d901460e0358de09c8847a7)
+    - Pinned source: [`FEX-Emu/FEX@8f92e80d`](https://github.com/FEX-Emu/FEX/tree/8f92e80dccd043e5f9e2cec1be69f5168562eab9)
     - License evidence: `MIT`; [`LICENSES/runtime/MIT.txt`](../../LICENSES/runtime/MIT.txt). The copyright notice is in [`LICENSES/notices/fex.txt`](../../LICENSES/notices/fex.txt).
     - Source obligation: Ship the corresponding source and the FEX patches. The source archive of the same release contains the patches.
 - MoltenVK: Vulkan-to-Metal dynamic library. This component is x86_64 only.

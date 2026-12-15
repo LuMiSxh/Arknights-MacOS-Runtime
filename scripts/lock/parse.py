@@ -20,6 +20,7 @@ from scripts.lock.model import (
     ROOT,
     Artifact,
     Base,
+    BinaryPatch,
     Download,
     DxmtPayload,
     Interface,
@@ -51,6 +52,9 @@ INTERFACE_KEYS = frozenset(
         "dxmt",
         "features",
     }
+)
+BINARY_PATCH_KEYS = frozenset(
+    {"id", "path", "offset", "before", "after", "sha256Before", "sha256After", "source"}
 )
 FEATURE_KEYS = frozenset(
     {"hardwareCursor", "metalFXSpatialUpscaling", "nativeFullscreenSpace"}
@@ -184,13 +188,53 @@ def _base(value: Any, context: str) -> Base:
     return Base(download, recipe, provenance)
 
 
-def _artifact(value: Any, context: str) -> Artifact:
+def _hex_bytes(mapping: dict[str, Any], key: str, context: str) -> bytes:
+    value = _string(mapping, key, context)
+    try:
+        return bytes.fromhex(value)
+    except ValueError as error:
+        raise LockError(f"{context}.{key} must be hexadecimal bytes") from error
+
+
+def _binary_patch(value: Any, context: str, repository_root: Path) -> BinaryPatch:
     mapping = _mapping(value, context)
-    _exact_keys(mapping, frozenset({"catalog", "release", "sha256"}), context)
+    _exact_keys(mapping, BINARY_PATCH_KEYS, context)
+    before = _hex_bytes(mapping, "before", context)
+    after = _hex_bytes(mapping, "after", context)
+    if not before or len(before) != len(after):
+        raise LockError(
+            f"{context}.before and after must be non-empty and equally long"
+        )
+    source = _string(mapping, "source", context)
+    _contained_file(repository_root, source)
+    return BinaryPatch(
+        id=_string(mapping, "id", context),
+        path=_runtime_path(_required(mapping, "path", context), f"{context}.path"),
+        offset=_integer(mapping, "offset", context),
+        before=before,
+        after=after,
+        sha256_before=_hash(mapping, "sha256Before", context),
+        sha256_after=_hash(mapping, "sha256After", context),
+        source=source,
+    )
+
+
+def _artifact(value: Any, context: str, repository_root: Path) -> Artifact:
+    mapping = _mapping(value, context)
+    _exact_keys(
+        mapping, frozenset({"catalog", "release", "sha256", "binaryPatches"}), context
+    )
+    patches = mapping.get("binaryPatches", [])
+    if not isinstance(patches, list):
+        raise LockError(f"{context}.binaryPatches must be an array")
     return Artifact(
         _string(mapping, "catalog", context),
         _string(mapping, "release", context),
         _hash(mapping, "sha256", context),
+        tuple(
+            _binary_patch(patch, f"{context}.binaryPatches[{index}]", repository_root)
+            for index, patch in enumerate(patches)
+        ),
     )
 
 
@@ -255,7 +299,7 @@ def _interface(value: Any, context: str) -> Interface:
     )
 
 
-def _lane(name: Any, value: Any) -> Lane:
+def _lane(name: Any, value: Any, repository_root: Path) -> Lane:
     if not isinstance(name, str) or LANE_NAME.fullmatch(name) is None:
         raise LockError(f"lane name {name!r} must be lowercase")
     context = f"lanes.{name}"
@@ -290,7 +334,9 @@ def _lane(name: Any, value: Any) -> Lane:
         if "base" in mapping:
             raise LockError(f"{context} must not pin a base for an external lane")
         artifact = _artifact(
-            _required(mapping, "artifact", context), f"{context}.artifact"
+            _required(mapping, "artifact", context),
+            f"{context}.artifact",
+            repository_root,
         )
     return Lane(
         name=name,
@@ -459,7 +505,9 @@ def load_lock(path: Path = LOCK_PATH, *, repository_root: Path = ROOT) -> Lock:
     lanes_map = _mapping(_required(document, "lanes", "lock"), "lanes")
     if DEFAULT_LANE not in lanes_map:
         raise LockError(f"lanes must include the default lane {DEFAULT_LANE}")
-    lanes = {name: _lane(name, value) for name, value in lanes_map.items()}
+    lanes = {
+        name: _lane(name, value, repository_root) for name, value in lanes_map.items()
+    }
     patches = _patches(_required(document, "patches", "lock"), lanes, repository_root)
     export = _export(_required(document, "export", "lock"), lanes, patches)
     return Lock(llvm_mingw, nixpkgs, lanes, patches, export)

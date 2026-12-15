@@ -53,12 +53,30 @@ class Download:
 
 
 @dataclass(frozen=True, slots=True)
+class BinaryPatch:
+    """A byte replacement in one file of an external artifact, pinned by both file hashes.
+
+    `source` names the repository patch that makes the same change in source form.
+    """
+
+    id: str
+    path: str
+    offset: int
+    before: bytes
+    after: bytes
+    sha256_before: str
+    sha256_after: str
+    source: str
+
+
+@dataclass(frozen=True, slots=True)
 class Artifact:
     """A release of an external catalog, pinned by id and SHA-256."""
 
     catalog: str
     release: str
     sha256: str
+    binary_patches: tuple[BinaryPatch, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

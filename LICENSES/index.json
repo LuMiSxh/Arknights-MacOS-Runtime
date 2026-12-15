@@ -439,9 +439,9 @@
         },
         {
             "name": "FEX",
-            "version": "2610",
+            "version": "2611",
             "spdx": "MIT",
-            "source": "https://github.com/FEX-Emu/FEX/tree/14c92681f4d62cf84d901460e0358de09c8847a7",
+            "source": "https://github.com/FEX-Emu/FEX/tree/8f92e80dccd043e5f9e2cec1be69f5168562eab9",
             "files": [
                 "runtime/MIT.txt"
             ],
