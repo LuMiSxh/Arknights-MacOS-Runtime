@@ -81,7 +81,7 @@
       {
         "order": 81,
         "path": "wine-build-new/patches/0009-winemac-native-fullscreen-space.patch",
-        "sha256": "810cf5be6e22caac6a29c08ca9e626994e5332bdae481dbefa53cde5003837d6",
+        "sha256": "e498f22ac7252f7d98063b225c188d4d78c23fdc7c56c79df3a4859935902df6",
         "modifier": "LMISXH_AKMOCL_FULLSCREEN",
         "default": "off",
         "optional": true
