@@ -5,14 +5,15 @@ Source: ../../../third-party/arknights-macos-runtime/wine-build-new/patches/0009
 
 ---
 diff --git a/dlls/winemac.drv/cocoa_app.h b/dlls/winemac.drv/cocoa_app.h
-index 376f708ba25cadc187e34a0a813b044112589ead..079266b82c8c4e8f3e42858fb50077cc1a7fa97f 100644
+index 376f708ba25cadc187e34a0a813b044112589ead..48d5561f039b2aa1f8c216fe179817fa89711c2e 100644
 --- a/dlls/winemac.drv/cocoa_app.h
 +++ b/dlls/winemac.drv/cocoa_app.h
-@@ -110,6 +110,13 @@ @interface WineApplicationController : NSObject <NSApplicationDelegate>
+@@ -110,6 +110,14 @@ @interface WineApplicationController : NSObject <NSApplicationDelegate>
  
      + (WineApplicationController*) sharedController;
  
 +    - (void) reassertCursorClipping;
++    - (BOOL) hasWindowInNativeSpace;
 +    - (CGFloat) housingInset;
 +    - (BOOL) refreshHousingInset;
 +    - (void) refreshHousingInsetAndNotify;
@@ -23,7 +24,7 @@ index 376f708ba25cadc187e34a0a813b044112589ead..079266b82c8c4e8f3e42858fb50077cc
      - (void) tryToActivateIgnoringOtherApps:(BOOL)ignore;
  
 diff --git a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
-index aa8ec7a74b5f08f2f35ed73dedf3a7c9a8a4d0c7..e582a01b7d2de6f1dd13c1107286dd34d200504a 100644
+index aa8ec7a74b5f08f2f35ed73dedf3a7c9a8a4d0c7..b9e5e730f7716c20316f3a59283180b80d6cbc2e 100644
 --- a/dlls/winemac.drv/cocoa_app.m
 +++ b/dlls/winemac.drv/cocoa_app.m
 @@ -26,6 +26,8 @@
@@ -428,7 +429,27 @@ index aa8ec7a74b5f08f2f35ed73dedf3a7c9a8a4d0c7..e582a01b7d2de6f1dd13c1107286dd34
      }
  
      - (void)applicationDidBecomeActive:(NSNotification *)notification
-@@ -2430,6 +2718,106 @@ void OnMainThreadAsync(dispatch_block_t block)
+@@ -2362,6 +2650,19 @@ - (NSApplicationTerminateReply) applicationShouldTerminate:(NSApplication *)send
+         return ret;
+     }
+ 
++    - (BOOL) hasWindowInNativeSpace
++    {
++        if (!native_fullscreen_space)
++            return FALSE;
++        for (NSWindow* window in [NSApp windows])
++        {
++            if ([window isKindOfClass:[WineWindow class]] &&
++                ([window styleMask] & NSWindowStyleMaskFullScreen))
++                return TRUE;
++        }
++        return FALSE;
++    }
++
+     - (void)applicationWillBecomeActive:(NSNotification *)notification
+     {
+         macdrv_update_clipboard_async();
+@@ -2430,6 +2731,106 @@ void OnMainThreadAsync(dispatch_block_t block)
  
  @end
  
@@ -535,7 +556,7 @@ index aa8ec7a74b5f08f2f35ed73dedf3a7c9a8a4d0c7..e582a01b7d2de6f1dd13c1107286dd34
  /***********************************************************************
   *              macdrv_window_rejected_focus
   *
-@@ -2561,6 +2949,7 @@ int macdrv_get_cursor_position(CGPoint *pos)
+@@ -2561,6 +2962,7 @@ int macdrv_get_cursor_position(CGPoint *pos)
      OnMainThread(^{
          NSPoint location = [NSEvent mouseLocation];
          location = [[WineApplicationController sharedController] flippedMouseLocation:location];
@@ -543,7 +564,7 @@ index aa8ec7a74b5f08f2f35ed73dedf3a7c9a8a4d0c7..e582a01b7d2de6f1dd13c1107286dd34
          *pos = cgpoint_win_from_mac(NSPointToCGPoint(location));
      });
  
-@@ -2614,7 +3003,7 @@ int macdrv_clip_cursor(CGRect r)
+@@ -2614,7 +3016,7 @@ int macdrv_clip_cursor(CGRect r)
              clipping = FALSE;
              for (screen in [NSScreen screens])
              {
@@ -552,6 +573,22 @@ index aa8ec7a74b5f08f2f35ed73dedf3a7c9a8a4d0c7..e582a01b7d2de6f1dd13c1107286dd34
                  {
                      clipping = TRUE;
                      break;
+@@ -2654,6 +3056,15 @@ void macdrv_set_application_icon(CFArrayRef images)
+ void macdrv_quit_reply(int reply)
+ {
+     OnMainThread(^{
++        /* Wine terminates the process right after a yes reply. With a window in
++           a native Space, AppKit would meanwhile snapshot the Space for its close
++           animation while the dying process frees its Metal layers, and Core
++           Animation aborts on a freed image queue. Wine alone ends the process. */
++        if (reply && [[WineApplicationController sharedController] hasWindowInNativeSpace])
++        {
++            TRACE("quit accepted with a window in a native fullscreen Space; Wine ends the process\n");
++            return;
++        }
+         [NSApp replyToApplicationShouldTerminate:reply];
+     });
+ }
 diff --git a/dlls/winemac.drv/cocoa_cursorclipping.m b/dlls/winemac.drv/cocoa_cursorclipping.m
 index 1d7ac4575c4f9c9f588fe0dafead984aa3376429..9614bc7428f9722a0ffde7b4f7ec0410cc3e0796 100644
 --- a/dlls/winemac.drv/cocoa_cursorclipping.m
@@ -656,10 +693,10 @@ index 7fb02df4f48234f4d65f38269a65e889cfab7b12..00d3eccb8456171abe15590a6a43b037
          point = cgpoint_win_from_mac(point);
  
 diff --git a/dlls/winemac.drv/cocoa_window.h b/dlls/winemac.drv/cocoa_window.h
-index a5ee46de6659562f4d4500c505031475791aa314..2faf45831662b05d59dd90199af49cf18bea4924 100644
+index a5ee46de6659562f4d4500c505031475791aa314..34cb2cc333a0231c58dac5633a37277af22f084e 100644
 --- a/dlls/winemac.drv/cocoa_window.h
 +++ b/dlls/winemac.drv/cocoa_window.h
-@@ -68,6 +68,19 @@ @interface WineWindow : NSPanel <NSWindowDelegate>
+@@ -68,6 +68,20 @@ @interface WineWindow : NSPanel <NSWindowDelegate>
      NSRect nonFullscreenFrame;
      NSTimeInterval enteredFullScreenTime;
  
@@ -667,6 +704,7 @@ index a5ee46de6659562f4d4500c505031475791aa314..2faf45831662b05d59dd90199af49cf1
 +    BOOL layered;
 +    BOOL nativeSpaceCandidate;
 +    BOOL nativeSpaceExempt;
++    BOOL skippedSpaceResizeStart;
 +    BOOL wineCloseButton;
 +    BOOL wineRequestedSpaceExit;
 +    BOOL userLeftSpace;
@@ -679,7 +717,7 @@ index a5ee46de6659562f4d4500c505031475791aa314..2faf45831662b05d59dd90199af49cf1
      int draggingPhase;
      NSPoint dragStartPosition;
      NSPoint dragWindowStartPosition;
-@@ -97,6 +110,7 @@ @interface WineWindow : NSPanel <NSWindowDelegate>
+@@ -97,6 +111,7 @@ @interface WineWindow : NSPanel <NSWindowDelegate>
     shaped, or has a child window that meets those criteria. */
  @property (readonly, nonatomic) BOOL presentsVisibleContent;
  
@@ -688,7 +726,7 @@ index a5ee46de6659562f4d4500c505031475791aa314..2faf45831662b05d59dd90199af49cf1
      - (void) updateFullscreen;
  
 diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
-index 2b2db693855d4cb01b38ed12f2be29f792f9a2ea..ae49f868f54ee661eb79adc9ce260357406be5cf 100644
+index 2b2db693855d4cb01b38ed12f2be29f792f9a2ea..804c36febf04ca75325a289fcc0b83cbfd626c1a 100644
 --- a/dlls/winemac.drv/cocoa_window.m
 +++ b/dlls/winemac.drv/cocoa_window.m
 @@ -102,7 +102,7 @@ static BOOL frame_intersects_screens(NSRect frame, NSArray* screens)
@@ -1057,7 +1095,19 @@ index 2b2db693855d4cb01b38ed12f2be29f792f9a2ea..ae49f868f54ee661eb79adc9ce260357
          query = macdrv_create_query();
          query->type = QUERY_MIN_MAX_INFO;
          query->window = [self retain];
-@@ -2715,6 +2957,12 @@ - (void) windowDidEnterFullScreen:(NSNotification*)notification
+@@ -2703,6 +2945,11 @@ - (void)windowDidDeminiaturize:(NSNotification *)notification
+ 
+     - (void) windowDidEndLiveResize:(NSNotification *)notification
+     {
++        if (skippedSpaceResizeStart)
++        {
++            skippedSpaceResizeStart = FALSE;
++            return;
++        }
+         if (!maximized)
+         {
+             macdrv_event* event = macdrv_create_event(WINDOW_RESIZE_ENDED, self);
+@@ -2715,6 +2962,12 @@ - (void) windowDidEnterFullScreen:(NSNotification*)notification
      {
          enteringFullScreen = FALSE;
          enteredFullScreenTime = [[NSProcessInfo processInfo] systemUptime];
@@ -1070,7 +1120,7 @@ index 2b2db693855d4cb01b38ed12f2be29f792f9a2ea..ae49f868f54ee661eb79adc9ce260357
          if (pendingOrderOut)
              [self doOrderOut];
      }
-@@ -2724,6 +2972,14 @@ - (void) windowDidExitFullScreen:(NSNotification*)notification
+@@ -2724,6 +2977,14 @@ - (void) windowDidExitFullScreen:(NSNotification*)notification
          exitingFullScreen = FALSE;
          [self setFrameAndWineFrame:nonFullscreenFrame];
          [self windowDidResize:nil];
@@ -1085,7 +1135,7 @@ index 2b2db693855d4cb01b38ed12f2be29f792f9a2ea..ae49f868f54ee661eb79adc9ce260357
          if (pendingOrderOut)
              [self doOrderOut];
      }
-@@ -2732,6 +2988,12 @@ - (void) windowDidFailToEnterFullScreen:(NSWindow*)window
+@@ -2732,6 +2993,12 @@ - (void) windowDidFailToEnterFullScreen:(NSWindow*)window
      {
          enteringFullScreen = FALSE;
          enteredFullScreenTime = 0;
@@ -1098,7 +1148,7 @@ index 2b2db693855d4cb01b38ed12f2be29f792f9a2ea..ae49f868f54ee661eb79adc9ce260357
          if (pendingOrderOut)
              [self doOrderOut];
      }
-@@ -2740,6 +3002,12 @@ - (void) windowDidFailToExitFullScreen:(NSWindow*)window
+@@ -2740,6 +3007,12 @@ - (void) windowDidFailToExitFullScreen:(NSWindow*)window
      {
          exitingFullScreen = FALSE;
          [self windowDidResize:nil];
@@ -1111,7 +1161,7 @@ index 2b2db693855d4cb01b38ed12f2be29f792f9a2ea..ae49f868f54ee661eb79adc9ce260357
          if (pendingOrderOut)
              [self doOrderOut];
      }
-@@ -2810,6 +3078,9 @@ - (void)windowDidResize:(NSNotification *)notification
+@@ -2810,6 +3083,9 @@ - (void)windowDidResize:(NSNotification *)notification
  
      - (BOOL)windowShouldClose:(id)sender
      {
@@ -1121,6 +1171,22 @@ index 2b2db693855d4cb01b38ed12f2be29f792f9a2ea..ae49f868f54ee661eb79adc9ce260357
          macdrv_event* event = macdrv_create_event(WINDOW_CLOSE_REQUESTED, self);
          [queue postEvent:event];
          macdrv_release_event(event);
+@@ -2927,6 +3203,15 @@ - (void) windowWillStartLiveResize:(NSNotification *)notification
+             [queue postEvent:event];
+             macdrv_release_event(event);
+         }
++        else if (native_fullscreen_space && (enteringFullScreen || exitingFullScreen))
++        {
++            /* AppKit animates a Space transition as a live resize. Wine does not
++               resize the window, so WM_ENTERSIZEMOVE would only call the game's
++               window procedure from a nested query, which can crash a game that
++               is still starting. */
++            TRACE("window %p is changing Space, skipping the resize start query\n", hwnd);
++            skippedSpaceResizeStart = TRUE;
++        }
+         else
+             [self sendResizeStartQuery];
+ 
 diff --git a/dlls/winemac.drv/display.c b/dlls/winemac.drv/display.c
 index d045ff1749a4f2b0e6fcdd31ebb168a9853f2f44..9b1af29da5a0d4554354071a8b8179811d252ce3 100644
 --- a/dlls/winemac.drv/display.c

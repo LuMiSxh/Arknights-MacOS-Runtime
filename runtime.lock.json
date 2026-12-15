@@ -296,11 +296,11 @@
       "files": {
         "native-arm64": {
           "path": "wine-build-new/patches/0009-winemac-native-fullscreen-space.patch",
-          "sha256": "810cf5be6e22caac6a29c08ca9e626994e5332bdae481dbefa53cde5003837d6"
+          "sha256": "e498f22ac7252f7d98063b225c188d4d78c23fdc7c56c79df3a4859935902df6"
         },
         "rosetta-x86_64": {
           "path": "patches/wine/0009-winemac-native-fullscreen-space.patch",
-          "sha256": "57c283c853b58a23d5e30ae23c1874924422e0b6a6a5a4372ea1b9b8106c9bf5"
+          "sha256": "eaca7165945381210c2b577c826e9ca5e5a30ff40e892d55afd16136f9a07415"
         }
       }
     },
