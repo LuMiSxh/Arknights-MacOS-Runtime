@@ -1,0 +1,83 @@
+From: LuMiSxh <LuMiSxh@users.noreply.github.com>
+Subject: [PATCH] Windows: Commit overcommit faults near the fault
+
+Under Wine, OvercommitTracker::HandleAccessViolation committed the whole
+reservation, from AllocationBase to the end of the faulting region. Every
+FEX thread reserves a 272 MB LookupCache (128 MB L2 page pointers, 128 MB
+page memory, 16 MB L1). Its first fault committed all of it. With ~180
+game threads the ARM64 lane reached about 49 GB of footprint, against
+about 3 GB on the x86_64 lane.
+
+Use the bounded path on every host: commit at most 64 KB at the
+page-aligned fault address. The Wine-only branch and the tracker's IsWine
+state are removed. Reported in
+https://github.com/LuMiSxh/Arknights-MacOS-Client/issues/158; a binary
+patch with the same effect held the footprint at about 10 GB.
+
+diff --git a/Source/Windows/ARM64EC/Module.cpp b/Source/Windows/ARM64EC/Module.cpp
+index 42bb72c..b3c1ee6 100644
+--- a/Source/Windows/ARM64EC/Module.cpp
++++ b/Source/Windows/ARM64EC/Module.cpp
+@@ -831,7 +831,7 @@ NTSTATUS ProcessInit() {
+ 
+   const auto NtDll = GetModuleHandleW(L"ntdll.dll");
+   const bool IsWine = !!GetProcAddress(NtDll, "wine_get_version");
+-  OvercommitTracker.emplace(IsWine);
++  OvercommitTracker.emplace();
+ 
+   FEX::Windows::SetupEnvironmentVariableValues(NtDll);
+ 
+diff --git a/Source/Windows/Common/OvercommitTracker.h b/Source/Windows/Common/OvercommitTracker.h
+index ba521e8..ad55933 100644
+--- a/Source/Windows/Common/OvercommitTracker.h
++++ b/Source/Windows/Common/OvercommitTracker.h
+@@ -12,14 +12,10 @@ namespace FEX::Windows {
+  */
+ class OvercommitTracker {
+ private:
+-  bool IsWine;
+   FEXCore::IntervalList<uint64_t> OvercommitIntervals;
+   std::shared_mutex OvercommitIntervalsMutex;
+ 
+ public:
+-  OvercommitTracker(bool IsWine)
+-    : IsWine {IsWine} {}
+-
+   void MarkRange(uint64_t Start, uint64_t Length) {
+     std::unique_lock Lock {OvercommitIntervalsMutex};
+     OvercommitIntervals.Insert({Start, Start + Length});
+@@ -35,16 +31,11 @@ public:
+     auto Query = OvercommitIntervals.Query(FaultAddress);
+ 
+     if (Query.Enclosed) {
+-      if (IsWine) {
+-        MEMORY_BASIC_INFORMATION Info;
+-        NtQueryVirtualMemory(NtCurrentProcess(), reinterpret_cast<void*>(FaultAddress), MemoryBasicInformation, &Info, sizeof(Info), nullptr);
+-        const auto CommitSize = reinterpret_cast<SIZE_T>(Info.BaseAddress) + Info.RegionSize - reinterpret_cast<SIZE_T>(Info.AllocationBase);
+-        VirtualAlloc(reinterpret_cast<void*>(Info.AllocationBase), CommitSize, MEM_COMMIT, PAGE_READWRITE);
+-      } else {
+-        static constexpr size_t MaxFaultCommitSize = 1024 * 64;
+-        const auto AlignedFaultAddress = reinterpret_cast<void*>(FaultAddress & FEXCore::Utils::FEX_PAGE_MASK);
+-        VirtualAlloc(AlignedFaultAddress, std::min(Query.Size, MaxFaultCommitSize), MEM_COMMIT, PAGE_READWRITE);
+-      }
++      // Commit only near the fault. Committing the whole reservation charges every thread's
++      // 272 MB lookup cache to the process footprint on macOS hosts.
++      static constexpr size_t MaxFaultCommitSize = 1024 * 64;
++      const auto AlignedFaultAddress = reinterpret_cast<void*>(FaultAddress & FEXCore::Utils::FEX_PAGE_MASK);
++      VirtualAlloc(AlignedFaultAddress, std::min(Query.Size, MaxFaultCommitSize), MEM_COMMIT, PAGE_READWRITE);
+       return true;
+     }
+     return false;
+diff --git a/Source/Windows/WOW64/Module.cpp b/Source/Windows/WOW64/Module.cpp
+index 7b5ac4b..7799629 100644
+--- a/Source/Windows/WOW64/Module.cpp
++++ b/Source/Windows/WOW64/Module.cpp
+@@ -601,7 +601,7 @@ void BTCpuProcessInit() {
+   SyscallHandler = fextl::make_unique<WowSyscallHandler>();
+   const auto NtDll = GetModuleHandleW(L"ntdll.dll");
+   const bool IsWine = !!GetProcAddress(NtDll, "wine_get_version");
+-  OvercommitTracker.emplace(IsWine);
++  OvercommitTracker.emplace();
+ 
+   FEX::Windows::Allocator::SetupHooks(NtDll);
+   FEX::Windows::UnixLib::Init(NtDll);

@@ -15,7 +15,7 @@ The canonical copy of each patch is listed under [Canonical copies](#canonical-c
 | Path        | Content                                                   |
 | ----------- | --------------------------------------------------------- |
 | `patches/`  | Fifteen Wine patches, applied after the workspace queue   |
-| `fex/`      | The paired FEX context patch for Wine patch `0001`        |
+| `fex/`      | FEX patches: the `0001` context pair and the `0002` stopgap source |
 | `lock.json` | Machine-readable list of paths, hashes, and runtime gates |
 
 ## What is in the export
@@ -86,13 +86,21 @@ not implement Windows destination-address ranking. It validates the count and
 copy sizes before writing output and uses Wine's existing asynchronous completion
 path for both separate and in-place buffers.
 
+## FEX overcommit stopgap
+
+Under Wine, FEX commits each thread's whole 272 MB lookup-cache reservation on the first
+fault. About 180 game threads reach about 49 GB of footprint. `fex/0002` commits at most
+64 KB at the fault instead. The workspace queue carries it as
+`patches/fex/local/0013-Windows-Commit-overcommit-faults-near-the-fault.patch`.
+
+The pinned catalog build does not contain it yet. Until it does, the ARM64 lane applies
+the same change as a binary patch to `libarm64ecfex.dll`. The lock pins the patch under
+`lanes.native-arm64.artifact.binaryPatches`, with the file hashes before and after.
+A catalog build with a different DLL fails the lane. Remove the binary patch when the
+catalog build carries `local/0013`.
+
 ## What is not in the export
 
-- **FEX lookup-cache eager commit.** The workspace patch
-  `patches/fex/local/0009-FEX-Optimize-Hadron-JIT-memory-and-invalidation.patch` already
-  calls `LookupCache::CommitL1Window()` in the constructor, after a cache clear, and when
-  the dynamic L1 window grows. Our standalone patch rewrites the same constructor, does
-  not apply, and would re-commit the whole cache.
 - **Mono skip.** The workspace ships no Wine Mono. The cross-architecture entitlement
   removes the low-4 GB constraint that the patch worked around. Arknights is Unity-based
   and does not use Wine Mono. Set `WINEDLLOVERRIDES=mscoree=d` at prefix creation if a
@@ -167,7 +175,7 @@ The FEX port no longer needs an entry.
 | ----------- | ---------------------------------------------------------------------- |
 | Workspace   | [wine-build-new](https://github.com/riverfog7/wine-build-new), branch `arknights-arm64` |
 | Wine        | Upstream 11.22, commit `9f8c4ae4d35c7ff4153267aba9618c026f5f5583`     |
-| FEX         | Commit `14c92681f4d62cf84d901460e0358de09c8847a7`                      |
+| FEX         | Commit `8f92e80dccd043e5f9e2cec1be69f5168562eab9` (FEX-2611)           |
 | Hadron      | Commit `6f401bcfcf4c1cbf7fbd724974fc8d3562262b1c`                      |
 | Endfield    | Commit `568afd1a32e25e40170eb7484f6790d1e1d370fd`                      |
 | Submodule   | `third-party/arknights-macos-runtime`, branch `main`                   |
@@ -189,12 +197,12 @@ Edit the canonical copy, then rebase it into `wine-build-new/patches/`. Where th
 | `0010`                 | `patches/wine/0010-ntdll-hide-software-cursor-asset.patch` |
 | `0016`, `0017`, `0018` | `wine-build-new/patches/` (this directory)  |
 | `fex/0001`             | `wine-build-new/fex/` (this directory)      |
+| `fex/0002`             | `patches/fex/local/0013-Windows-Commit-overcommit-faults-near-the-fault.patch` in the workspace |
 
 ## Workspace queue audit
 
 | Question                                      | Result                                                                                                                                                       |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| FEX lookup-cache eager commit                 | Not needed. The workspace FEX `local/0009` commits the L1 window in the constructor, after a cache clear, and when the window grows.                        |
 | Mono skip                                     | Not needed. The workspace ships no Wine Mono, the entitlement removes the low-4 GB constraint, and `WINEDLLOVERRIDES=mscoree=d` covers a fresh prefix.     |
 | ACE imports (`0003`)                          | Kept until an ACE run. Wine 11.22 lacks the exports, but no Arknights ACE import dump was available.                                                         |
 | Hybrid thread entry (`0002`)                  | Kept until an ACE run. The reference fix is an EA overlay case, not ACE.                                                                                     |

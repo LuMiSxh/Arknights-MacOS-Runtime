@@ -17,12 +17,16 @@ from scripts.build_common import (
     Builder,
 )
 from scripts.lanes import Target, inventory_name
-from scripts.lanes.arm64_assemble import assemble, verify_interface
+from scripts.lanes.arm64_assemble import (
+    apply_binary_patches,
+    assemble,
+    verify_interface,
+)
 from scripts.lanes.arm64_dxmt import build_dxmt_arm64
 from scripts.lanes.arm64_external import fetch_target, require_external_lock
 from scripts.lanes.inventory import write_inventory
 from scripts.lanes.package import package_runtime
-from scripts.lock.model import LOCK_PATH
+from scripts.lock.model import LOCK_PATH, STAGED_WINE
 from scripts.lock.parse import load_lock
 from scripts.lock.sources import BUILD_ROOT
 
@@ -59,6 +63,7 @@ def build_runtime(
     root = BUILD_ROOT / TARGET.arch
     root.mkdir(parents=True, exist_ok=True)
     artifact = fetch_target(lane, root / "incoming")
+    binary_patches = lane.artifact.binary_patches if lane.artifact else ()
     install = build_dxmt_arm64(builder, lock, TARGET, lane, root)
 
     libraries = root / "Libraries"
@@ -74,6 +79,7 @@ def build_runtime(
         lane.interface,
     )
     verify_interface(libraries, lane.interface)
+    apply_binary_patches(libraries / STAGED_WINE, binary_patches)
 
     output.mkdir(parents=True, exist_ok=True)
     inventory = output / inventory_name(TARGET.arch)
@@ -111,6 +117,16 @@ def build_runtime(
                 "id": artifact.id,
                 "sha256": artifact.sha256,
                 "size": artifact.size,
+                "binaryPatches": [
+                    {
+                        "id": patch.id,
+                        "path": patch.path,
+                        "sha256Before": patch.sha256_before,
+                        "sha256After": patch.sha256_after,
+                        "source": patch.source,
+                    }
+                    for patch in binary_patches
+                ],
             },
         },
         dxmt={

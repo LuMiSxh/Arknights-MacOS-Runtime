@@ -158,7 +158,7 @@
   "patch_alias_mode": "per-file",
   "portfile_prefix": "arknights-macos-runtime/",
   "fex": {
-    "base": "14c92681f4d62cf84d901460e0358de09c8847a7",
+    "base": "8f92e80dccd043e5f9e2cec1be69f5168562eab9",
     "application": "Apply after the wine-build-new FEX patch queue and deploy with Wine patch 0001.",
     "patches": [
       {

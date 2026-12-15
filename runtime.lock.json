@@ -93,8 +93,8 @@
         },
         "fex": {
           "repository": "https://github.com/FEX-Emu/FEX.git",
-          "commit": "14c92681f4d62cf84d901460e0358de09c8847a7",
-          "version": "2610"
+          "commit": "8f92e80dccd043e5f9e2cec1be69f5168562eab9",
+          "version": "2611"
         },
         "dxmt": {
           "repository": "https://github.com/3Shain/dxmt.git",
@@ -105,7 +105,19 @@
       "artifact": {
         "catalog": "wine",
         "release": "wine-11-22-arm64-v0-7-2-alpha-5",
-        "sha256": "d1c34e77084f0b432cb7e59777d42f879cc07a450a580dd8735c4bc3b8851cd7"
+        "sha256": "d1c34e77084f0b432cb7e59777d42f879cc07a450a580dd8735c4bc3b8851cd7",
+        "binaryPatches": [
+          {
+            "id": "fex-bounded-overcommit-commit",
+            "path": "lib/wine/aarch64-windows/libarm64ecfex.dll",
+            "offset": 1151772,
+            "before": "a9020034",
+            "after": "15000014",
+            "sha256Before": "8d17a1962e31076fc8d47b2c1bcd9b8e700a6bd0050c83f4bf0e300ed3c096e7",
+            "sha256After": "fe3b8f2c28afb2d978e47648f6c255122b26e2c6bd1b95e582782e85820fa1a7",
+            "source": "wine-build-new/fex/0002-windows-commit-overcommit-faults-near-the-fault.patch"
+          }
+        ]
       },
       "interface": {
         "executables": [
