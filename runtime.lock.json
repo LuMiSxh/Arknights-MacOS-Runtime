@@ -105,7 +105,7 @@
       "artifact": {
         "catalog": "wine",
         "release": "wine-11-22-arm64-v0-7-2-alpha-8",
-        "sha256": "c36cd98dcdfb54d91feb89f407a80f797c117026357a1c9ec9d3ae80c74e5d16"
+        "sha256": "1ee11fbe610f58eb5a9ee845489bba345db851cb8c95299931a4d5a1fcc16ecb"
       },
       "interface": {
         "executables": [
