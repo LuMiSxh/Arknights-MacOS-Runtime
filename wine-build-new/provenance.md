@@ -62,11 +62,6 @@ The canonical copy of each patch is in [README.md](README.md#canonical-copies).
   `8f92e80dccd043e5f9e2cec1be69f5168562eab9` (`FEX-Emu/FEX`, FEX-2611) after the workspace
   queue. The upstream author is not recorded in this repository. The FEX license is MIT; see
   [LICENSES/notices/fex.txt](../LICENSES/notices/fex.txt).
-- `fex/0002-windows-commit-overcommit-faults-near-the-fault.patch` is an original change for
-  this repository. It is the source form of the ARM64 lane's binary patch
-  `fex-bounded-overcommit-commit`. See [FEX overcommit stopgap](README.md#fex-overcommit-stopgap).
-  Source files in FEX: `Source/Windows/Common/OvercommitTracker.h`,
-  `Source/Windows/ARM64EC/Module.cpp`, `Source/Windows/WOW64/Module.cpp`.
 
 Wine base for the export: upstream Wine 11.22, commit `9f8c4ae4d35c7ff4153267aba9618c026f5f5583`.
 

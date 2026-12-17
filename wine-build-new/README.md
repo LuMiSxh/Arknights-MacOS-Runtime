@@ -15,7 +15,7 @@ The canonical copy of each patch is listed under [Canonical copies](#canonical-c
 | Path        | Content                                                   |
 | ----------- | --------------------------------------------------------- |
 | `patches/`  | Fifteen Wine patches, applied after the workspace queue   |
-| `fex/`      | FEX patches: the `0001` context pair and the `0002` stopgap source |
+| `fex/`      | FEX patches: the `0001` context pair                      |
 | `lock.json` | Machine-readable list of paths, hashes, and runtime gates |
 
 ## What is in the export
@@ -85,19 +85,6 @@ The address-list patch preserves input order as a compatibility fallback. It doe
 not implement Windows destination-address ranking. It validates the count and
 copy sizes before writing output and uses Wine's existing asynchronous completion
 path for both separate and in-place buffers.
-
-## FEX overcommit stopgap
-
-Under Wine, FEX commits each thread's whole 272 MB lookup-cache reservation on the first
-fault. About 180 game threads reach about 49 GB of footprint. `fex/0002` commits at most
-64 KB at the fault instead. The workspace queue carries it as
-`patches/fex/local/0013-Windows-Commit-overcommit-faults-near-the-fault.patch`.
-
-The pinned catalog build does not contain it yet. Until it does, the ARM64 lane applies
-the same change as a binary patch to `libarm64ecfex.dll`. The lock pins the patch under
-`lanes.native-arm64.artifact.binaryPatches`, with the file hashes before and after.
-A catalog build with a different DLL fails the lane. Remove the binary patch when the
-catalog build carries `local/0013`.
 
 ## What is not in the export
 
@@ -197,7 +184,6 @@ Edit the canonical copy, then rebase it into `wine-build-new/patches/`. Where th
 | `0010`                 | `patches/wine/0010-ntdll-hide-software-cursor-asset.patch` |
 | `0016`, `0017`, `0018` | `wine-build-new/patches/` (this directory)  |
 | `fex/0001`             | `wine-build-new/fex/` (this directory)      |
-| `fex/0002`             | `patches/fex/local/0013-Windows-Commit-overcommit-faults-near-the-fault.patch` in the workspace |
 
 ## Workspace queue audit
 

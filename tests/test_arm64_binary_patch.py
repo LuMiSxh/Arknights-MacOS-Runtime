@@ -11,14 +11,14 @@ DLL = "lib/wine/aarch64-windows/libarm64ecfex.dll"
 ORIGINAL = b"\x00\x01\xa9\x02\x00\x34\x05"
 PATCHED = b"\x00\x01\x15\x00\x00\x14\x05"
 PATCH = BinaryPatch(
-    id="fex-bounded-overcommit-commit",
+    id="example-patch",
     path=DLL,
     offset=2,
     before=bytes.fromhex("a9020034"),
     after=bytes.fromhex("15000014"),
     sha256_before="d72b5a676bf58d80131434cb718ba010a4a3a872f028ae295f8fb50079a380d1",
     sha256_after="802073362caefe98911c2036ba97b93f801bc8339429e3ac5bb3749306f72cc7",
-    source="wine-build-new/fex/0002-windows-commit-overcommit-faults-near-the-fault.patch",
+    source="wine-build-new/fex/example.patch",
 )
 
 
