@@ -105,19 +105,7 @@
       "artifact": {
         "catalog": "wine",
         "release": "wine-11-22-arm64-v0-7-2-alpha-8",
-        "sha256": "c36cd98dcdfb54d91feb89f407a80f797c117026357a1c9ec9d3ae80c74e5d16",
-        "binaryPatches": [
-          {
-            "id": "fex-bounded-overcommit-commit",
-            "path": "lib/wine/aarch64-windows/libarm64ecfex.dll",
-            "offset": 1151772,
-            "before": "a9020034",
-            "after": "15000014",
-            "sha256Before": "8d17a1962e31076fc8d47b2c1bcd9b8e700a6bd0050c83f4bf0e300ed3c096e7",
-            "sha256After": "fe3b8f2c28afb2d978e47648f6c255122b26e2c6bd1b95e582782e85820fa1a7",
-            "source": "wine-build-new/fex/0002-windows-commit-overcommit-faults-near-the-fault.patch"
-          }
-        ]
+        "sha256": "c36cd98dcdfb54d91feb89f407a80f797c117026357a1c9ec9d3ae80c74e5d16"
       },
       "interface": {
         "executables": [
