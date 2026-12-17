@@ -104,8 +104,8 @@
       },
       "artifact": {
         "catalog": "wine",
-        "release": "wine-11-22-arm64-v0-7-2-alpha-5",
-        "sha256": "d1c34e77084f0b432cb7e59777d42f879cc07a450a580dd8735c4bc3b8851cd7",
+        "release": "wine-11-22-arm64-v0-7-2-alpha-8",
+        "sha256": "c36cd98dcdfb54d91feb89f407a80f797c117026357a1c9ec9d3ae80c74e5d16",
         "binaryPatches": [
           {
             "id": "fex-bounded-overcommit-commit",
