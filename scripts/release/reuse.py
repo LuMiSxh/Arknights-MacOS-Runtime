@@ -110,17 +110,15 @@ def select_candidate_release(
 ) -> str | None:
     """Return the tag of the newest published release eligible as a reuse source.
 
-    Stable releases reuse only from stable published releases. Prereleases may reuse
-    from either published prereleases or stable releases. Drafts are never eligible.
+    Any published release (stable or prerelease) is eligible when its lane inputs match,
+    because release candidates run the same release gates. Drafts are never eligible.
     """
     current = release_tag(current_version)
-    allow_prerelease = "-" in current_version
     candidates = [
         release
         for release in releases
         if release.get("publishedAt")
         and not release.get("isDraft")
-        and (allow_prerelease or not release.get("isPrerelease"))
         and release.get("tagName") != current
     ]
     if not candidates:

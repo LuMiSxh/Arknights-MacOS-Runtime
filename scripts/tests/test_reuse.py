@@ -165,7 +165,7 @@ def test_lane_fingerprint_isolates_arm64_and_x86_64_changes(tmp_path):
     assert lane_fingerprint(tmp_path, "native-arm64") != arm_after_arm_change
 
 
-def test_select_candidate_release_respects_channel_stability():
+def test_select_candidate_release_allows_published_prereleases_and_skips_drafts():
     releases = [
         {
             "tagName": "v1.0.5-rc1",
@@ -187,8 +187,9 @@ def test_select_candidate_release_respects_channel_stability():
         },
     ]
 
-    assert select_candidate_release(releases, "1.0.5") == "v1.0.4"
+    assert select_candidate_release(releases, "1.0.5") == "v1.0.5-rc1"
     assert select_candidate_release(releases, "1.0.5-rc2") == "v1.0.5-rc1"
+    assert select_candidate_release(releases, "1.0.5-rc1") == "v1.0.4"
 
 
 def test_plan_lanes_reuses_unchanged_lane_and_respects_force_rebuild(tmp_path):
