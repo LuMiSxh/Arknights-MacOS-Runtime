@@ -8,7 +8,6 @@ the newest eligible published release's `provenance.json`. When a lane's inputs 
 re-stamps its provenance fragment for the new release version.
 """
 
-import argparse
 import json
 import shutil
 import subprocess
@@ -17,7 +16,9 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any, Literal
+
+import typer
 
 from scripts.build_common import ROOT
 from scripts.lanes import (
@@ -34,7 +35,7 @@ from scripts.lib.artifact import (
     sha256,
     verify_listed,
 )
-from scripts.lib.console import error, info, success, warning
+from scripts.lib.console import error, info, make_app, run_app, success, warning
 from scripts.release.fingerprint import lane_fingerprint
 from scripts.release.licenses import third_party_notices
 from scripts.release.provenance import write_fragment
@@ -80,7 +81,6 @@ def _gh(*arguments: str) -> str:
 
 def list_releases() -> list[dict[str, Any]]:
     """Return repository releases as reported by `gh release list`."""
-
     return json.loads(
         _gh(
             "release",
@@ -97,7 +97,6 @@ def download_release_assets(
     tag: str, patterns: Sequence[str], destination: Path
 ) -> None:
     """Download exact release assets from `tag` into `destination`."""
-
     destination.mkdir(parents=True, exist_ok=True)
     command = ["release", "download", tag, "--dir", str(destination), "--clobber"]
     for pattern in patterns:
@@ -114,7 +113,6 @@ def select_candidate_release(
     Stable releases reuse only from stable published releases. Prereleases may reuse
     from either published prereleases or stable releases. Drafts are never eligible.
     """
-
     current = release_tag(current_version)
     allow_prerelease = "-" in current_version
     candidates = [
@@ -174,7 +172,6 @@ def plan_lanes(
     download: Callable[[str, Sequence[str], Path], None] = download_release_assets,
 ) -> LanePlan:
     """Decide which lanes to build and which unchanged lanes to reuse."""
-
     if normalize_version(version) != version:
         raise ReuseError(f"version must be bare SemVer: {version!r}")
     if channel == "release" and target != "both":
@@ -253,7 +250,6 @@ def fetch_reused_lane(
     download: Callable[[str, Sequence[str], Path], None] = download_release_assets,
 ) -> Path:
     """Download, verify, and re-stamp one unchanged lane from `from_tag`."""
-
     if target not in TARGET_ARCH:
         raise ReuseError(f"unknown target: {target!r}")
     if normalize_version(version) != version:
@@ -313,61 +309,34 @@ def fetch_reused_lane(
         return write_fragment(output / provenance_name(arch), restamped)
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        prog="-m scripts release reuse", description=__doc__
-    )
-    commands = parser.add_subparsers(dest="command", required=True)
+app = make_app(__doc__, no_args_is_help=True)
 
-    plan_command = commands.add_parser(
-        "plan", help="decide which lanes to build and which to reuse"
-    )
-    plan_command.add_argument("--version", required=True)
-    plan_command.add_argument(
-        "--channel", choices=("candidate", "release"), required=True
-    )
-    plan_command.add_argument(
-        "--target", choices=("both", "rosetta-x86_64", "native-arm64"), required=True
-    )
-    plan_command.add_argument("--force-rebuild", action="store_true")
-    plan_command.add_argument("--github-output", type=Path)
 
-    fetch_command = commands.add_parser(
-        "fetch", help="download and verify an unchanged lane from a prior release"
-    )
-    fetch_command.add_argument("--from-tag", required=True)
-    fetch_command.add_argument("--target", choices=tuple(TARGET_ARCH), required=True)
-    fetch_command.add_argument("--version", required=True)
-    fetch_command.add_argument("--output", type=Path, required=True)
-
-    arguments = parser.parse_args(argv)
+@app.command("plan")
+def cmd_plan(
+    version: Annotated[str, typer.Option("--version")],
+    channel: Annotated[Literal["candidate", "release"], typer.Option("--channel")],
+    target: Annotated[
+        Literal["both", "rosetta-x86_64", "native-arm64"], typer.Option("--target")
+    ],
+    force_rebuild: Annotated[bool, typer.Option("--force-rebuild")] = False,
+    github_output: Annotated[Path | None, typer.Option("--github-output")] = None,
+) -> None:
+    """Decide which lanes to build and which to reuse."""
     try:
-        if arguments.command == "plan":
-            plan = plan_lanes(
-                repository_root=ROOT,
-                version=arguments.version,
-                channel=arguments.channel,
-                target=arguments.target,
-                force_rebuild=arguments.force_rebuild,
-            )
-            outputs = plan.as_outputs()
-            if arguments.github_output is not None:
-                with arguments.github_output.open("a", encoding="utf-8") as handle:
-                    for key, value in outputs.items():
-                        handle.write(f"{key}={value}\n")
-            print(json.dumps(outputs, indent=2))
-            return 0
-
-        fragment_path = fetch_reused_lane(
+        plan = plan_lanes(
             repository_root=ROOT,
-            from_tag=arguments.from_tag,
-            target=arguments.target,
-            version=arguments.version,
-            output=arguments.output,
+            version=version,
+            channel=channel,
+            target=target,
+            force_rebuild=force_rebuild,
         )
-        info(f"reused {arguments.target} from {arguments.from_tag}")
-        success(f"wrote {fragment_path}")
-        return 0
+        outputs = plan.as_outputs()
+        if github_output is not None:
+            with github_output.open("a", encoding="utf-8") as handle:
+                for key, value in outputs.items():
+                    handle.write(f"{key}={value}\n")
+        print(json.dumps(outputs, indent=2))
     except (
         ReuseError,
         ReleaseValidationError,
@@ -376,4 +345,39 @@ def main(argv: list[str] | None = None) -> int:
         ValueError,
     ) as problem:
         error(str(problem))
-        return 1
+        raise typer.Exit(1) from problem
+
+
+@app.command("fetch")
+def cmd_fetch(
+    from_tag: Annotated[str, typer.Option("--from-tag")],
+    target: Annotated[
+        Literal["rosetta-x86_64", "native-arm64"], typer.Option("--target")
+    ],
+    version: Annotated[str, typer.Option("--version")],
+    output: Annotated[Path, typer.Option("--output")],
+) -> None:
+    """Download and verify an unchanged lane from a prior release."""
+    try:
+        fragment_path = fetch_reused_lane(
+            repository_root=ROOT,
+            from_tag=from_tag,
+            target=target,
+            version=version,
+            output=output,
+        )
+    except (
+        ReuseError,
+        ReleaseValidationError,
+        ArtifactError,
+        OSError,
+        ValueError,
+    ) as problem:
+        error(str(problem))
+        raise typer.Exit(1) from problem
+    info(f"reused {target} from {from_tag}")
+    success(f"wrote {fragment_path}")
+
+
+def main(argv: list[str] | None = None) -> int:
+    return run_app(app, argv, prog_name="-m scripts release reuse")

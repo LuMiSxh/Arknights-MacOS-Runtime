@@ -40,7 +40,6 @@ def usage() -> str:
 
 def resolve(arguments: list[str]) -> tuple[str, list[str]] | None:
     """Return the `module:function` target and the arguments left for it."""
-
     if not arguments or arguments[0] not in COMMANDS:
         return None
     target = COMMANDS[arguments[0]]

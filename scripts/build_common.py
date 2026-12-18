@@ -168,7 +168,6 @@ class Builder:
 
     def without_host_build_variables(self) -> dict[str, str]:
         """A PE cross build must not see the host compiler or SDK settings."""
-
         environment = dict(self.environment)
         for name in HOST_BUILD_VARIABLES:
             environment.pop(name, None)
@@ -182,7 +181,6 @@ def extract_archive(source: Path, destination: Path) -> None:
 
 def clone_tree(source: Path, destination: Path) -> None:
     """Copy a tree with APFS clones when the host supports them."""
-
     result = subprocess.run(
         ["cp", "-cR", str(source), str(destination)],
         stdout=subprocess.DEVNULL,
@@ -221,7 +219,6 @@ def is_macho(path: Path) -> bool:
 
 def clear_dos_stub(path: Path) -> None:
     """Blank the DOS stub of a PE so the loader skips it."""
-
     with path.open("r+b") as file:
         file.seek(64)
         file.write(CLEARED_DOS_STUB)
@@ -264,7 +261,6 @@ def nix_package_outputs(
     builder: Builder, nixpkgs: str, system: str, packages: tuple[str, ...]
 ) -> list[Path]:
     """Resolve the dev, out, and lib outputs of the pinned packages."""
-
     outputs: list[Path] = []
     for package in packages:
         attribute = f"{nixpkgs}#legacyPackages.{system}.{package}"
@@ -295,7 +291,6 @@ def nix_output_names(builder: Builder, attribute: str) -> list[str]:
 
 def fix_release_macho(builder: Builder, directory: Path, binary: Path) -> None:
     """Relocate a bundled Nix library next to the modules that load it."""
-
     relative = directory.relative_to(binary.parent, walk_up=True)
     binary.chmod(binary.stat().st_mode | 0o200)
     if ".dylib" in binary.name:
@@ -325,7 +320,6 @@ def fix_release_macho(builder: Builder, directory: Path, binary: Path) -> None:
 
 def write_dxmt_native_file(root: Path, deployment: str) -> Path:
     """Pin the native macOS targets, which Meson otherwise builds for the SDK."""
-
     path = root / "dxmt-native.ini"
     flags = f"['-mmacosx-version-min={deployment}']"
     path.write_text(
@@ -341,7 +335,6 @@ def write_dxmt_native_file(root: Path, deployment: str) -> Path:
 
 def compiler_launcher(environment: dict[str, str]) -> tuple[str, ...]:
     """Return the opt-in compiler launcher prefix of the build environment."""
-
     value = environment.get(CCACHE_ENVIRONMENT_VARIABLE, "").strip()
     return tuple(value.split()) if value else ()
 
@@ -355,7 +348,6 @@ def write_compiler_launcher_cross_file(
     these compiler entries. The function returns None when no launcher is set,
     which keeps local builds unchanged.
     """
-
     launcher = compiler_launcher(environment)
     if not launcher:
         return None
@@ -370,7 +362,6 @@ def write_compiler_launcher_cross_file(
 
 def library_flags(outputs: list[Path]) -> tuple[str, str, str]:
     """Return the pkg-config path and the include and library flags of the outputs."""
-
     pkg_config: list[str] = []
     includes: list[str] = []
     libraries: list[str] = []
@@ -391,7 +382,6 @@ def bundle_nix_libraries(
 
     Returns the store paths to record in the release component inventory.
     """
-
     directory = candidate / "Wine" / "lib"
     inventory: set[str] = set()
     queue = deque(

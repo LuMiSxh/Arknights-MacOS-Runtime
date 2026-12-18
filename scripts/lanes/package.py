@@ -37,7 +37,6 @@ def install_entries(content_root: Path) -> list[tuple[Path, str]]:
     library directory keeps its name, such as `DXMT/`. `Licenses/` and `NOTICE.md` are
     included when the lane has them.
     """
-
     libraries = content_root / "Libraries"
     entries: list[tuple[Path, str]] = []
     for child in sorted(libraries.iterdir()):
@@ -73,7 +72,6 @@ def package_runtime(
     A release build runs the release gates. A candidate records its validation report
     without them.
     """
-
     output.mkdir(parents=True, exist_ok=True)
     runtime_archive = write_archive(
         output,

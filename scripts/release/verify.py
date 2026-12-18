@@ -100,7 +100,6 @@ def _valid_semver_identifiers(value: str, *, reject_numeric_leading_zero: bool) 
 
 def normalize_version(value: str) -> str:
     """Return a bare SemVer version: no leading "v" and no build metadata."""
-
     normalized = value.strip()
     if not normalized:
         raise ReleaseValidationError("release version must not be empty")
@@ -161,8 +160,8 @@ def _validate_archive_licenses(
 ) -> str:
     """Require the license index, the listed files, and the notice in the runtime archive.
 
-    Return the text of the archive notice."""
-
+    Return the text of the archive notice.
+    """
     try:
         with tarfile.open(archive, mode="r:xz") as tar:
             regular = {
@@ -207,7 +206,6 @@ def _validate_external_archive_licenses(
     archive: Path, notice_files: tuple[str, ...]
 ) -> None:
     """Require the minimal external notice set in the runtime archive."""
-
     try:
         with tarfile.open(archive, mode="r:xz") as tar:
             regular = {member.name for member in tar.getmembers() if member.isfile()}
@@ -285,7 +283,6 @@ def verify_release(
     A built lane must have a release-eligible report and a clean component inventory.
     An external lane keeps the report gates but is never release eligible.
     """
-
     if target not in TARGET_COMPONENTS:
         raise ReleaseValidationError(
             f"unknown target {target!r}; expected one of {', '.join(sorted(TARGET_COMPONENTS))}"

@@ -1,6 +1,6 @@
 # Updating pins
 
-The `rosetta-x86_64` lane pins four upstream inputs in [`runtime.lock.json`](../runtime.lock.json): Wine, DXMT, the base archive, and nixpkgs. The `native-arm64` lane pins a catalog release instead of a base archive, and its own Wine, FEX, and DXMT sources. One command moves the Wine, DXMT, base, and nixpkgs pins; `--only wine-arm64` moves the catalog release. It also rewrites every mention of a pin in the repository.
+[`runtime.lock.json`](../runtime.lock.json) pins four upstream inputs for `rosetta-x86_64`: Wine, DXMT, the base archive, and nixpkgs. `native-arm64` pins a catalog release plus its own Wine, FEX, and DXMT sources. `just pins update` moves the first four and rewrites every mention of a pin in the repository. `--only wine-arm64` moves the catalog release. [Releasing](releasing.md) covers the step after.
 
 ## Current pins
 
@@ -18,79 +18,58 @@ The `rosetta-x86_64` lane pins four upstream inputs in [`runtime.lock.json`](../
 | `nixpkgs.commit` | `ac62194c3917d5f474c1a844b6fd6da2db95077d` |
 <!-- /pin-block -->
 
-## Which version each pin follows
+## Pin rules
 
 | Pin | Rule |
 | --- | --- |
 | Wine | Tip of the highest `wine11<N>` branch of `dappermint/winecx`. The version comes from the `VERSION` file at that commit. |
 | DXMT | Head of the default branch of `3Shain/dxmt`. The version has the `git describe` form `<tag>-<commits>-g<sha>`. |
-| Base archive | Newest `dappermint/Whisky` release with a `Libraries.tar.gz` asset. The hash comes from the digest of the asset. The recipe commit is the commit of the tag `runtime-<release tag>` in `dappermint/winecx-gptk`. |
-| nixpkgs | Tip of the channel branch `NIXPKGS_CHANNEL` in `scripts/pins/resolve.py`. The channel is `nixos-25.05`, because the DXMT build needs `llvmPackages_15`, which later releases removed. |
+| Base archive | Newest `dappermint/Whisky` release with a `Libraries.tar.gz` asset. The hash comes from the asset digest. The recipe commit is the commit of the tag `runtime-<release tag>` in `dappermint/winecx-gptk`. |
+| nixpkgs | Tip of the channel branch `NIXPKGS_CHANNEL` in `scripts/pins/resolve.py` (`nixos-25.05`). The DXMT build needs `llvmPackages_15`, which later channels removed. Moving the channel is a manual decision: change the constant, then review the library closure. |
+| `wine-arm64` | Newest catalog release, or the one named by `--release ID`. The command pins the SHA-256 of the downloaded bytes, because the catalog digest is only a hint. It needs `ARM64_RUNTIME_CATALOG_URL`. |
 
-A newer nixpkgs channel is a manual decision. Change the constant, then review the library closure.
+## Update
 
-## Update the pins
+1. Set `GITHUB_TOKEN` or `GH_TOKEN` to avoid the API rate limit.
+2. Run `just pins update --dry-run`. It resolves the new state, writes nothing, and prints old pin, new pin, and status.
+3. Run `just pins update`. Add `--only wine`, `dxmt`, `base`, `nixpkgs`, or `wine-arm64` to update one pin. The default run skips `wine-arm64`.
 
-1. Set `GITHUB_TOKEN` or `GH_TOKEN` to avoid the API rate limit. The command also works without a token.
-2. Run `just pins update --dry-run`. The command resolves the new state and writes nothing.
-3. Read the summary table. Each row shows the old pin, the new pin, and the status.
-4. Run `just pins update`.
-5. To update one component, run `just pins update --only wine`. The values of `--only` are `wine`, `dxmt`, `base`, `nixpkgs`, and `wine-arm64`.
-6. The default run skips `wine-arm64`. It needs the catalog URL in `ARM64_RUNTIME_CATALOG_URL`. Run `just pins update --only wine-arm64` to pin the newest ARM64 catalog release. The command downloads the archive and pins the SHA-256 of the bytes it received, because the catalog digest is only a hint. Add `--release ID` to pin a named release instead of the newest one.
+The command stops with no changes when it cannot resolve the base archive or its recipe commit, or when the API gives no digest for the asset.
 
-The command stops with no changes when it cannot resolve the base archive or its recipe commit. It also stops when the API gives no digest for the asset.
+## Patch guard
 
-## The patch guard
+Before it moves the Wine or DXMT pin, the command fetches the new commit into a temporary directory. It runs `git apply --check` and then `git apply` for each patch of that component, in lock order.
 
-Before it changes the Wine or DXMT pin, the command fetches the new commit into a temporary directory. It runs `git apply --check` and then `git apply` for each patch of that component, in lock order.
-
-If a patch fails, the command keeps the old pin of that component. It prints the failed patch and the reason. The other components still update. The exit status stays 0.
-
-To move a kept pin, port the failed patch to the new commit. Then run the update again.
+When a patch fails, the command keeps the old pin of that component and prints the failed patch and the reason. The other components still update, and the exit status stays 0. Port the failed patch to the new commit, then update again.
 
 ## After the update
 
-1. Read the output of `just check`. The update already runs the lock validation and the license check.
-2. Review the gates in [`patch-registry.md`](patch-registry.md) for the new commits.
-3. Review the license statements for DXMT and Wine when the upstream license can change.
-4. The MoltenVK and Wine Gecko entries in `lanes.rosetta-x86_64.base.provenance` do not change by themselves. Update them by hand if the new base archive changes them.
-5. Dispatch the release workflow. See [`releasing.md`](releasing.md).
-6. Update the client pin with the update command of the client repository.
+1. Run `just check`. It runs the lock validation and the license check.
+2. Review the gates in the [patch registry](patch-registry.md) for the new commits.
+3. Review the Wine and DXMT license statements when the upstream license can change.
+4. Update the MoltenVK and Wine Gecko entries in `lanes.rosetta-x86_64.base.provenance` by hand when the new base archive changes them.
+5. Dispatch the release workflow, then update the client pin in the client repository.
 
-## Check the mentions
+## Pin mentions
 
-Run `just check`. It runs `just pins check`, which works offline. The check fails when a marker or an allowlisted file disagrees with the lock. The CI check workflow runs the same command.
+`just pins check` works offline and fails when a marker or an allowlisted file disagrees with the lock. `just check` runs it.
 
-## Add a marker
+### Markdown markers
 
-1. Choose a key from the list below.
-2. Write the marker around the value. Use `|code` to put the value in a code span. Put the marker outside the backticks of the text.
-3. Run `just pins update --dry-run`. Then run `just check`.
+1. Pick a key from `pins_from_lock` in [`scripts/pins/mentions.py`](../scripts/pins/mentions.py).
+2. Write the marker around the value. Add `|code` for a code span, and keep the marker outside the backticks.
+3. Run `just pins update --dry-run`, then `just check`.
 
 ```markdown
 Wine <!-- pin:wine.version -->11.17<!-- /pin -->
 <!-- pin:wine.commit|code -->`a54b8240683e92bf4c15cb1ba6bf92a9539bd768`<!-- /pin -->
 ```
 
-Fenced code blocks are not scanned. An unknown key fails the check.
+Fenced code blocks are not scanned. An unknown key fails the check. Put `<!-- pin-block:table -->` and `<!-- /pin-block -->` on their own lines for the generated table.
 
-| Key | Value |
-| --- | --- |
-| `wine.commit`, `dxmt.commit`, `nixpkgs.commit` | Full commit hash |
-| `wine.short`, `dxmt.short`, `nixpkgs.short` | First seven characters of the commit |
-| `wine.version`, `dxmt.version` | Version string of the lock |
-| `wine.link`, `dxmt.link`, `nixpkgs.link` | Markdown link to the source tree, with the short hash as text |
-| `dxmt.tag`, `dxmt.build`, `dxmt.describe` | Latest tag (`0.80`), tag with commit count (`0.80-262`), version with `v` (`v0.80-262-ge94c312`) |
-| `base.tag`, `base.version` | Release tag (`v4.7.3`), release number (`4.7.3`) |
-| `base.url`, `base.sha256` | URL and hash of the base archive |
-| `base.recipe`, `base.recipeShort` | Full and short recipe commit |
+### Other files
 
-Use `<!-- pin-block:table -->` and `<!-- /pin-block -->` on their own lines for the generated table of pins.
+1. Add the path and its keys to `ALLOWLIST` in `scripts/pins/mentions.py`.
+2. Run `just check`. It fails when the file lacks the value of a key.
 
-## Add a file that is not Markdown
-
-1. Open `ALLOWLIST` in `scripts/pins/mentions.py`.
-2. Add the path and the keys that the file states.
-3. Run `just check`. The check fails when the file lacks the value of a key.
-
-The update replaces the old value of each key with the new value. Prose that is not a pin stays unchanged.
+The update replaces the old value of each key with the new one and leaves other prose unchanged.

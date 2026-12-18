@@ -3,7 +3,6 @@
 import hashlib
 import io
 import json
-import os
 import tarfile
 from pathlib import Path
 
@@ -375,8 +374,8 @@ def test_assemble_moves_the_wine_tree_and_adds_links(tmp_path):
 
     assert (layout / "Wine/bin/wine64").is_symlink()
     assert (layout / "Wine/bin/Arknights").is_symlink()
-    assert os.readlink(layout / "Wine/bin/wine64") == "wine"
-    assert os.readlink(layout / "Wine/bin/Arknights") == "wine64"
+    assert str((layout / "Wine/bin/wine64").readlink()) == "wine"
+    assert str((layout / "Wine/bin/Arknights").readlink()) == "wine64"
     assert (layout / "DXMT/x64/d3d11.dll").is_file()
     assert (layout / "Wine/lib/wine/aarch64-unix/winemetal.so").is_file()
     assert (layout / "Wine/lib/wine/aarch64-windows/winemetal.dll").is_file()
@@ -401,7 +400,7 @@ def test_assemble_renames_the_loader_bundle_and_repoints_its_links(tmp_path):
     assert not (wine / "lib/wine/aarch64-unix/wine.app").exists()
     assert (wine / "bin/wine").resolve() == loader.resolve()
     assert (wine / "lib/wine/aarch64-unix/wine").resolve() == loader.resolve()
-    targets = [os.readlink(path) for path in wine.rglob("*") if path.is_symlink()]
+    targets = [str(path.readlink()) for path in wine.rglob("*") if path.is_symlink()]
     assert targets
     assert not any("wine.app" in target for target in targets)
 

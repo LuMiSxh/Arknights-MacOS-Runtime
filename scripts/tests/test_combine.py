@@ -20,7 +20,6 @@ VERSION = "0.9.0"
 
 def _write_lane(directory: Path, target: str, arch: str) -> None:
     """Write one lane output directory with a fragment and matching archives."""
-
     directory.mkdir(parents=True)
     content = directory / "content"
     (content / "Runtime").mkdir(parents=True)

@@ -53,7 +53,7 @@ def _require_file(path: Path, label: str) -> Path:
 
 def _reject_escaping_link(path: Path, root: Path, resolved_root: Path) -> None:
     relative = path.relative_to(root)
-    target = os.readlink(path)
+    target = str(path.readlink())
     if target.startswith("/") or "\\" in target or _WINDOWS_DRIVE.match(target):
         raise AssemblyError(f"symlink escapes the runtime root: {relative}")
     try:
@@ -66,7 +66,6 @@ def _reject_escaping_link(path: Path, root: Path, resolved_root: Path) -> None:
 
 def _validate_tree(root: Path) -> None:
     """Reject macOS metadata entries and any symlink that escapes the source root."""
-
     resolved_root = root.resolve()
     for directory, directory_names, file_names in os.walk(root, followlinks=False):
         for name in (*directory_names, *file_names):
@@ -100,7 +99,6 @@ def _add_launcher_links(wine: Path) -> None:
 
 def _rename_loader_bundle(wine: Path) -> None:
     """Rename the signed loader bundle and repoint each symlink that named it."""
-
     unix = wine / "lib" / "wine" / "aarch64-unix"
     upstream = _require_directory(unix / UPSTREAM_LOADER_BUNDLE, "Wine loader bundle")
     renamed = unix / LOADER_BUNDLE
@@ -113,7 +111,7 @@ def _rename_loader_bundle(wine: Path) -> None:
             path = Path(directory) / name
             if not path.is_symlink():
                 continue
-            parts = PurePosixPath(os.readlink(path)).parts
+            parts = PurePosixPath(str(path.readlink())).parts
             if UPSTREAM_LOADER_BUNDLE not in parts:
                 continue
             retargeted = PurePosixPath(
@@ -187,7 +185,6 @@ def assemble(
     interface: Interface,
 ) -> Path:
     """Build the `Libraries/` tree. Returns that directory."""
-
     wine_root = _require_directory(wine_root, "wine root")
     dxmt_root = _require_directory(dxmt_root, "dxmt root")
     if output.exists():
@@ -247,7 +244,6 @@ def apply_binary_patches(wine_root: Path, patches: Iterable[BinaryPatch]) -> Non
     pinned input and output hashes make a different catalog build fail the lane instead of
     shipping a wrong or missing fix.
     """
-
     for patch in patches:
         path = wine_root / patch.path
         if path.is_symlink() or not path.is_file():

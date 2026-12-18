@@ -1,120 +1,155 @@
 # SPDX-License-Identifier: MPL-2.0
 
-"""Unified colored, unicode-aware terminal output for repository scripts.
+"""Rich-backed console output for repository scripts.
 
-Status lines (`info`/`success`/`warning`/`error`) always print immediately. `progress` is for
-byte-counted work with a known or unknown total, like a download.
-
-All output goes to stderr, so scripts that print a result to stdout (paths, values) stay
-pipeable.
+Status lines (`info`, `child_output`, `success`, `warning`, `error`) always write to
+stderr so scripts that emit values or paths to stdout remain pipeable. Structured
+tables and summaries print to stdout through `stdout`.
 """
 
-import os
-import sys
-import time
+from collections.abc import Iterable, Sequence
 
-_IS_TTY = sys.stderr.isatty()
-USE_COLOR = _IS_TTY and os.environ.get("NO_COLOR") is None
-USE_UNICODE = "UTF" in (sys.stderr.encoding or "").upper()
-USE_ANIMATION = _IS_TTY and os.environ.get("CI") is None
+import typer
+from rich import box
+from rich.console import Console, RenderableType
+from rich.progress import (
+    BarColumn,
+    DownloadColumn,
+    Progress,
+    SpinnerColumn,
+    TextColumn,
+    TimeRemainingColumn,
+    TransferSpeedColumn,
+)
+from rich.table import Table
+from rich.text import Text
+from rich.theme import Theme
+
+THEME = Theme(
+    {
+        "accent": "bold cyan",
+        "muted": "dim",
+        "ok": "bold green",
+        "warn": "bold yellow",
+        "err": "bold red",
+    }
+)
+
+stdout = Console(theme=THEME, highlight=False, soft_wrap=True)
+stderr = Console(stderr=True, theme=THEME, highlight=False, soft_wrap=True)
 
 _SYMBOLS = {
-    "info": ("→", "->"),
-    "child": ("↳", "->"),
-    "success": ("✓", "OK"),
-    "warning": ("!", "!!"),
-    "error": ("✗", "XX"),
-}
-_CODES = {
-    "info": "36;1",
-    "child": "90",
-    "success": "32;1",
-    "warning": "33;1",
-    "error": "31;1",
+    "info": ("→", "accent"),
+    "child": ("↳", "muted"),
+    "success": ("✓", "ok"),
+    "warning": ("!", "warn"),
+    "error": ("✗", "err"),
 }
 
-_BAR_FULL = "█" if USE_UNICODE else "#"
-_BAR_EMPTY = "░" if USE_UNICODE else "-"
-_CLEAR_LINE = "\033[K"
 
-
-def _symbol(kind: str) -> str:
-    return _SYMBOLS[kind][0 if USE_UNICODE else 1]
-
-
-def styled(text: str, code: str) -> str:
-    return f"\033[{code}m{text}\033[0m" if USE_COLOR else text
-
-
-def _line(kind: str, message: str) -> None:
-    print(f"{styled(_symbol(kind), _CODES[kind])} {message}", file=sys.stderr)
+def _status(kind: str, message: str, indent: str = "") -> None:
+    symbol, style = _SYMBOLS[kind]
+    stderr.print(Text.assemble(indent, (symbol, style), " ", message))
 
 
 def info(message: str) -> None:
-    _line("info", message)
+    _status("info", message)
+
+
+def child_output(message: str) -> None:
+    _status("child", message, indent="  ")
 
 
 def success(message: str) -> None:
-    _line("success", message)
+    _status("success", message)
 
 
 def warning(message: str) -> None:
-    _line("warning", message)
+    _status("warning", message)
 
 
 def error(message: str) -> None:
-    _line("error", message)
+    _status("error", message)
 
 
-class Progress:
-    """Byte-counted progress for a single operation, animated on a TTY and reduced to
-    periodic plain lines otherwise (CI logs, redirected output)."""
+def section(title: str) -> Text:
+    return Text.assemble(("→", "accent"), " ", (title, "bold"))
 
-    def __init__(self, message: str, total: int) -> None:
-        self.message = message
-        self.total = total
-        self._last_render = 0.0
-        self._next_report = 0.1
-        if not USE_ANIMATION:
-            info(message)
 
-    def update(self, current: int) -> None:
-        if USE_ANIMATION:
-            now = time.monotonic()
-            if now - self._last_render < 0.08:
-                return
-            self._last_render = now
-            self._render(current)
-        elif self.total and current / self.total >= self._next_report:
-            percentage = min(current / self.total * 100, 100)
-            info(f"{self.message}: {percentage:.0f}% ({current / 1_048_576:,.0f} MiB)")
-            self._next_report += 0.1
+def make_table(
+    *columns: tuple[str, str],
+    show_footer: bool = False,
+) -> Table:
+    """Create a consistently styled table. Each column is `(header, justify)`."""
+    table = Table(
+        box=box.SIMPLE_HEAVY,
+        header_style="muted",
+        footer_style="bold",
+        border_style="muted",
+        show_footer=show_footer,
+        pad_edge=False,
+        padding=(0, 1),
+    )
+    for header, justify in columns:
+        table.add_column(header, justify=justify)  # type: ignore[arg-type]
+    return table
 
-    def _render(self, current: int) -> None:
-        import shutil
 
-        columns = shutil.get_terminal_size((80, 24)).columns
+def kv_table(rows: Iterable[tuple[str, str | RenderableType]]) -> Table:
+    """Create a borderless two-column key/value grid for concise summaries."""
+    grid = Table.grid(padding=(0, 2))
+    grid.add_column(style="muted", no_wrap=True)
+    grid.add_column()
+    for key, value in rows:
+        grid.add_row(key, value)
+    return grid
 
-        bar_width = 16
-        mib = f"{current / 1_048_576:,.0f} MiB"
-        if self.total:
-            fraction = min(current / self.total, 1.0)
-            filled = int(bar_width * fraction)
-            bar = _BAR_FULL * filled + _BAR_EMPTY * (bar_width - filled)
-            percent = f"{fraction * 100:5.1f}%"
-            stats = f"{percent}  {mib}"
 
-            available_msg = max(columns - bar_width - len(stats) - 6, 8)
-            msg = (
-                self.message
-                if len(self.message) <= available_msg
-                else self.message[: available_msg - 1] + "…"
-            )
-            text = f"{styled(bar, _CODES['info'])} {stats}  {msg}"
-        else:
-            text = f"{mib}  {self.message}"
-        print(f"\r{text}{_CLEAR_LINE}", end="", file=sys.stderr, flush=True)
+def make_download_progress() -> Progress:
+    """Return a Rich progress bar on stderr for streaming file downloads."""
+    return Progress(
+        SpinnerColumn(style="accent"),
+        TextColumn("[bold]{task.description}"),
+        BarColumn(complete_style="accent", finished_style="ok"),
+        DownloadColumn(),
+        TransferSpeedColumn(),
+        TimeRemainingColumn(),
+        console=stderr,
+        transient=True,
+    )
 
-    def finish(self) -> None:
-        if USE_ANIMATION:
-            print(file=sys.stderr)
+
+def make_app(
+    help_text: str | None = None, *, no_args_is_help: bool = False
+) -> typer.Typer:
+    """Create a Typer CLI with consistent Rich help and `-h`/`--help` support."""
+    return typer.Typer(
+        help=help_text,
+        add_completion=False,
+        rich_markup_mode="rich",
+        no_args_is_help=no_args_is_help,
+        context_settings={"help_option_names": ["-h", "--help"]},
+    )
+
+
+def run_app(
+    app: typer.Typer,
+    argv: Sequence[str] | None = None,
+    *,
+    prog_name: str | None = None,
+) -> int:
+    """Execute a Typer app, returning 0 or 1 and propagating usage exits (code 2)."""
+    try:
+        app(
+            args=list(argv) if argv is not None else None,
+            prog_name=prog_name,
+            standalone_mode=True,
+        )
+    except SystemExit as exit_signal:
+        code = exit_signal.code
+        if code is None or code == 0:
+            return 0
+        if code == 2:
+            raise
+        return code if isinstance(code, int) else 1
+    return 0

@@ -2,68 +2,98 @@
 
 """Validate and prepare the runtime lock: `-m scripts lock COMMAND`."""
 
-import argparse
 import subprocess
 from pathlib import Path
+from typing import Annotated
 
-from scripts.lib.console import error, success
+import typer
+
+from scripts.lib.console import error, make_app, run_app, success
 from scripts.lock.model import LockError
 from scripts.lock.parse import load_lock
 from scripts.lock.sources import BUILD_ROOT, fetch_base, prepare
 
+app = make_app(__doc__, no_args_is_help=True)
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="-m scripts lock", description=__doc__)
-    commands = parser.add_subparsers(dest="command", required=True)
-    validate = commands.add_parser("validate", help="validate the lock")
-    validate.add_argument("--target")
-    commands.add_parser(
-        "llvm-mingw", help="print the llvm-mingw URL and SHA-256, empty if unpinned"
-    )
-    prepare_parser = commands.add_parser("prepare", help="clone and patch the sources")
-    prepare_parser.add_argument("--destination-root", type=Path)
-    prepare_parser.add_argument("--target")
-    prepare_parser.add_argument(
-        "--component",
-        action="append",
-        default=[],
-        metavar="NAME",
-        help="prepare only the named source component (may repeat)",
-    )
-    prepare_parser.add_argument(
-        "--all-sources",
-        action="store_true",
-        help="clone every source of the target, not only the ones the patches change",
-    )
-    prepare_parser.add_argument(
-        "--skip-patch",
-        action="append",
-        default=[],
-        metavar="ID",
-        help="leave one patch out; report it in the build log (canary before a rebase)",
-    )
-    fetch = commands.add_parser("fetch-base", help="download the base archive")
-    fetch.add_argument("--target")
-    arguments = parser.parse_args(argv)
+
+@app.command("validate")
+def cmd_validate(
+    target: Annotated[str | None, typer.Option("--target")] = None,
+) -> None:
+    """Validate the lock."""
     try:
-        if arguments.command == "validate":
-            lane = load_lock().lane(arguments.target)
-            success(f"Validated runtime.lock.json for the {lane.name} target")
-        elif arguments.command == "llvm-mingw":
-            toolchain = load_lock().llvm_mingw
-            print(toolchain.url if toolchain else "")
-            print(toolchain.sha256 if toolchain else "")
-        elif arguments.command == "prepare":
-            prepare(
-                arguments.destination_root or BUILD_ROOT / "sources",
-                target=arguments.target,
-                all_sources=arguments.all_sources,
-                skip_patches=tuple(arguments.skip_patch),
-                components_filter=tuple(arguments.component),
-            )
-        else:
-            print(fetch_base(target=arguments.target))
+        lane = load_lock().lane(target)
+    except (LockError, OSError) as caught:
+        error(str(caught))
+        raise typer.Exit(1) from caught
+    success(f"Validated runtime.lock.json for the {lane.name} target")
+
+
+@app.command("llvm-mingw")
+def cmd_llvm_mingw() -> None:
+    """Print the llvm-mingw URL and SHA-256, empty if unpinned."""
+    try:
+        toolchain = load_lock().llvm_mingw
+    except (LockError, OSError) as caught:
+        error(str(caught))
+        raise typer.Exit(1) from caught
+    print(toolchain.url if toolchain else "")
+    print(toolchain.sha256 if toolchain else "")
+
+
+@app.command("prepare")
+def cmd_prepare(
+    destination_root: Annotated[Path | None, typer.Option("--destination-root")] = None,
+    target: Annotated[str | None, typer.Option("--target")] = None,
+    component: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--component",
+            metavar="NAME",
+            help="Prepare only the named source component (may repeat).",
+        ),
+    ] = None,
+    all_sources: Annotated[
+        bool,
+        typer.Option(
+            "--all-sources",
+            help="Clone every source of the target, not only the ones the patches change.",
+        ),
+    ] = False,
+    skip_patch: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--skip-patch",
+            metavar="ID",
+            help="Leave one patch out; report it in the build log (canary before a rebase).",
+        ),
+    ] = None,
+) -> None:
+    """Clone and patch the sources."""
+    try:
+        prepare(
+            destination_root or BUILD_ROOT / "sources",
+            target=target,
+            all_sources=all_sources,
+            skip_patches=tuple(skip_patch or ()),
+            components_filter=tuple(component or ()),
+        )
     except (LockError, OSError, subprocess.CalledProcessError) as caught:
         error(str(caught))
-        return 1
-    return 0
+        raise typer.Exit(1) from caught
+
+
+@app.command("fetch-base")
+def cmd_fetch_base(
+    target: Annotated[str | None, typer.Option("--target")] = None,
+) -> None:
+    """Download the base archive."""
+    try:
+        print(fetch_base(target=target))
+    except (LockError, OSError, subprocess.CalledProcessError) as caught:
+        error(str(caught))
+        raise typer.Exit(1) from caught
+
+
+def main(argv: list[str] | None = None) -> int:
+    return run_app(app, argv, prog_name="-m scripts lock")

@@ -4,14 +4,11 @@ import fnmatch
 import hashlib
 import io
 import json
-import os
 import tarfile
 import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
-
-import pytest
 
 from scripts.release.deltas import (
     DeltaError,
@@ -70,7 +67,7 @@ def _write_tree(
     for relative, target in links.items():
         path = root / relative
         path.parent.mkdir(parents=True, exist_ok=True)
-        os.symlink(target, path)
+        path.symlink_to(target)
 
 
 def _operations(archive: Path, scratch: Path) -> set[str]:
@@ -179,35 +176,19 @@ def _tar(path: Path, members: dict[str, bytes], mode: str) -> None:
             tar.addfile(info, io.BytesIO(content))
 
 
-def _release_assets(tmp_path: Path, legacy: bool) -> dict[str, bytes]:
+def _release_assets(tmp_path: Path) -> dict[str, bytes]:
     staging = tmp_path / "staging"
     staging.mkdir()
-    if legacy:
-        name = "Arknights-MacOS-Runtime-v1.0.1-arm64.tar.gz"
-        _tar(staging / name, {"Libraries/Wine/bin/wine": b"wine"}, "w:gz")
-        digest = hashlib.sha256((staging / name).read_bytes()).hexdigest()
-        (staging / f"{name}.sha256").write_text(f"{digest}  {name}\n")
-    else:
-        _tar(staging / "runtime-arm64.tar.xz", {"Runtime/bin/wine": b"wine"}, "w:xz")
-        digest = hashlib.sha256((staging / "runtime-arm64.tar.xz").read_bytes())
-        (staging / "SHA256SUMS").write_text(
-            f"{digest.hexdigest()}  runtime-arm64.tar.xz\n"
-        )
+    _tar(staging / "runtime-arm64.tar.xz", {"Runtime/bin/wine": b"wine"}, "w:xz")
+    digest = hashlib.sha256((staging / "runtime-arm64.tar.xz").read_bytes())
+    (staging / "SHA256SUMS").write_text(f"{digest.hexdigest()}  runtime-arm64.tar.xz\n")
     return {path.name: path.read_bytes() for path in staging.iterdir()}
 
 
-@pytest.mark.parametrize(
-    ("legacy", "expected"),
-    [
-        (False, "runtime-arm64.tar.xz"),
-        (True, "Arknights-MacOS-Runtime-v1.0.1-arm64.tar.gz"),
-    ],
-    ids=["current names", "legacy names of a previous release"],
-)
-def test_the_previous_release_downloads_under_current_and_legacy_names(
-    tmp_path, monkeypatch, legacy, expected
+def test_previous_release_downloads_and_extracts_schema_3_archive(
+    tmp_path, monkeypatch
 ):
-    assets = _release_assets(tmp_path, legacy)
+    assets = _release_assets(tmp_path)
 
     def gh(*arguments: str) -> str:
         directory = Path(arguments[arguments.index("--dir") + 1])
@@ -223,9 +204,9 @@ def test_the_previous_release_downloads_under_current_and_legacy_names(
 
     monkeypatch.setattr("scripts.release.deltas._gh", gh)
 
-    archive = download_runtime_archive("1.0.1", "arm64", tmp_path / "download")
+    archive = download_runtime_archive("1.0.5", "arm64", tmp_path / "download")
 
-    assert archive.name == expected
+    assert archive.name == "runtime-arm64.tar.xz"
     assert (
         extract_install_root(archive, tmp_path / "root") / "bin/wine"
     ).read_bytes() == b"wine"

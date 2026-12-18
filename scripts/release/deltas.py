@@ -8,11 +8,9 @@ installed tree of that release into the new tree. The delta is applied again bef
 kept. A source that fails is logged and skipped, because deltas are best effort.
 """
 
-import argparse
 import hashlib
 import json
 import multiprocessing
-import os
 import posixpath
 import shutil
 import struct
@@ -25,16 +23,15 @@ from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Annotated, Any
 
 import bsdiff4.core
+import typer
 
 from scripts.lanes import (
     ARCHIVE_SUFFIX,
-    LEGACY_ARCHIVE_SUFFIX,
     RUNTIME_ROOT,
     delta_archive_name,
-    legacy_runtime_archive_stem,
     release_tag,
     runtime_archive_name,
 )
@@ -42,11 +39,10 @@ from scripts.lib.artifact import (
     CHECKSUMS_NAME,
     ArtifactError,
     sha256,
-    verify_checksum,
     verify_listed,
     write_archive,
 )
-from scripts.lib.console import info, warning
+from scripts.lib.console import info, make_app, run_app, warning
 
 ARCHITECTURES = ("x86_64", "arm64")
 SOURCE_COUNT = 3
@@ -57,9 +53,6 @@ PATCH_HEADER_SIZE = 24
 PATCH_WORKERS = 4
 DELTA_ROOT = "Delta"
 DATA_DIRECTORY = "data"
-LEGACY_ROOT = "Libraries"
-LEGACY_WINE = "Wine"
-LEGACY_NOTICES = ("Licenses", "NOTICE.md")
 
 
 class DeltaError(ValueError):
@@ -86,7 +79,6 @@ def select_sources(
 
     Drafts, prereleases, and releases without a publication time are never sources.
     """
-
     current = release_tag(current_version)
     published = [
         release
@@ -114,7 +106,6 @@ def _gh(*arguments: str) -> str:
 
 def list_releases() -> list[dict[str, Any]]:
     """Return the releases of this repository as `gh release list` reports them."""
-
     return json.loads(
         _gh(
             "release",
@@ -128,32 +119,13 @@ def list_releases() -> list[dict[str, Any]]:
 
 
 def download_runtime_archive(version: str, arch: str, directory: Path) -> Path:
-    """Download the runtime archive of a release and verify it against its checksum.
-
-    The delta sources are the three newest releases, so they reach back across the asset
-    rename. A release since archive schema 3 publishes `runtime-<arch>.tar.xz` and one
-    `SHA256SUMS`. Older releases publish `Arknights-MacOS-Runtime-v<version>-<arch>.tar.gz`
-    with a `.sha256` sidecar. Try the current names first, then fall back to the old ones.
-    """
-
+    """Download the runtime archive of a release and verify it against `SHA256SUMS`."""
     directory.mkdir(parents=True)
     tag = release_tag(version)
     archive = directory / runtime_archive_name(arch)
-    try:
-        _download_assets(tag, directory, archive.name, CHECKSUMS_NAME)
-    except DeltaError:
-        info(f"{tag} has no {archive.name}; trying the legacy asset names")
-    else:
-        verify_listed(archive, directory / CHECKSUMS_NAME)
-        return archive
-    stem = legacy_runtime_archive_stem(version, arch)
-    _download_assets(tag, directory, f"{stem}.tar.*")
-    for suffix in (ARCHIVE_SUFFIX, LEGACY_ARCHIVE_SUFFIX):
-        legacy = directory / f"{stem}{suffix}"
-        if legacy.is_file():
-            verify_checksum(legacy, legacy.with_name(f"{legacy.name}.sha256"))
-            return legacy
-    raise DeltaError(f"release {tag} has no {arch} runtime archive")
+    _download_assets(tag, directory, archive.name, CHECKSUMS_NAME)
+    verify_listed(archive, directory / CHECKSUMS_NAME)
+    return archive
 
 
 def _download_assets(tag: str, directory: Path, *patterns: str) -> None:
@@ -165,7 +137,6 @@ def _download_assets(tag: str, directory: Path, *patterns: str) -> None:
 
 def _safe_relative(name: str) -> str:
     """Return `name` if it is a relative, `/`-separated path with no `.` or `..` parts."""
-
     parts = PurePosixPath(name).parts
     if (
         "\\" in name
@@ -186,41 +157,13 @@ def _extract_safely(tar: tarfile.TarFile, destination: Path) -> None:
     tar.extractall(destination, members=members, filter="data")
 
 
-def _flatten_legacy(destination: Path) -> None:
-    """Move a legacy `Libraries/` tree to the installed root, as the client does."""
-
-    libraries = destination / LEGACY_ROOT
-    root = destination / RUNTIME_ROOT
-    root.mkdir()
-    for child in sorted(libraries.iterdir()):
-        if child.name == LEGACY_WINE:
-            for grandchild in sorted(child.iterdir()):
-                grandchild.rename(root / grandchild.name)
-        else:
-            child.rename(root / child.name)
-    for name in LEGACY_NOTICES:
-        if (destination / name).exists():
-            (destination / name).rename(root / name)
-
-
 def extract_install_root(archive: Path, destination: Path) -> Path:
-    """Extract a runtime archive and return the installed root inside `destination`.
-
-    A schema 3 archive holds `Runtime/`. A legacy archive holds `Libraries/`, `Licenses/`,
-    and `NOTICE.md`, and its Wine tree moves to the root.
-    """
-
-    if archive.name.endswith(ARCHIVE_SUFFIX):
-        mode = "r:xz"
-    elif archive.name.endswith(LEGACY_ARCHIVE_SUFFIX):
-        mode = "r:gz"
-    else:
+    """Extract a schema 3 runtime archive and return its `Runtime/` root."""
+    if not archive.name.endswith(ARCHIVE_SUFFIX):
         raise DeltaError(f"not a runtime archive: {archive.name}")
     destination.mkdir(parents=True)
-    with tarfile.open(archive, mode) as tar:
+    with tarfile.open(archive, "r:xz") as tar:
         _extract_safely(tar, destination)
-    if (destination / LEGACY_ROOT).is_dir():
-        _flatten_legacy(destination)
     root = destination / RUNTIME_ROOT
     if not root.is_dir():
         raise DeltaError(f"{archive.name} has no {RUNTIME_ROOT}/ root")
@@ -229,7 +172,6 @@ def extract_install_root(archive: Path, destination: Path) -> Path:
 
 def _contained(relative: str, target: str) -> bool:
     """Return whether a symlink at `relative` resolves inside the installed root."""
-
     if not target or target.startswith("/") or "\\" in target:
         return False
     resolved = posixpath.normpath(posixpath.join(posixpath.dirname(relative), target))
@@ -238,12 +180,11 @@ def _contained(relative: str, target: str) -> bool:
 
 def tree_entries(root: Path) -> dict[str, Entry]:
     """Describe every path below `root` by its kind and, for files, its digest."""
-
     entries: dict[str, Entry] = {}
     for path in sorted(root.rglob("*")):
         relative = path.relative_to(root).as_posix()
         if path.is_symlink():
-            target = os.readlink(path)
+            target = str(path.readlink())
             if not _contained(relative, target):
                 raise DeltaError(f"symlink leaves the root: {relative} -> {target}")
             entries[relative] = Entry("symlink", target=target)
@@ -264,7 +205,6 @@ def tree_entries(root: Path) -> dict[str, Entry]:
 
 def _offtin(field: bytes) -> int:
     """Decode the 8-byte sign-and-magnitude integer that bsdiff writes."""
-
     value = field[7] & 0x7F
     for byte in reversed(field[:7]):
         value = value * 256 + byte
@@ -276,7 +216,6 @@ def diff_bytes(old: bytes, new: bytes) -> bytes:
 
     The bsdiff control block is re-encoded as little-endian two's complement int64 values.
     """
-
     control, diff, extra = bsdiff4.core.diff(old, new)
     fields = [
         _offtin(control[offset : offset + 8]) for offset in range(0, len(control), 8)
@@ -293,7 +232,6 @@ def diff_bytes(old: bytes, new: bytes) -> bytes:
 
 def _add_bytes(left: bytes, right: bytes) -> bytes:
     """Add two equal-length byte strings lane by lane modulo 256, without carries."""
-
     size = len(left)
     if size == 0:
         return b""
@@ -307,7 +245,6 @@ def _add_bytes(left: bytes, right: bytes) -> bytes:
 
 def apply_patch(old: bytes, patch: bytes) -> bytes:
     """Return the file that the RTBSDF01 `patch` produces from `old`."""
-
     if len(patch) < PATCH_HEADER_SIZE or patch[:8] != PATCH_MAGIC:
         raise DeltaError("patch is not RTBSDF01")
     _, new_size, count = struct.unpack_from("<8sQQ", patch)
@@ -390,7 +327,6 @@ def write_delta(
 
     Patches of changed files are computed in parallel. Returns the archive path.
     """
-
     source = tree_entries(source_root)
     target = tree_entries(target_root)
     changed = [path for path in target if _patchable(source.get(path), target[path])]
@@ -468,7 +404,6 @@ def apply_delta(delta_root: Path, source_root: Path, destination: Path) -> None:
     The result holds exactly the listed paths, so unlisted source paths are dropped. Every
     file must match its size, its SHA-256, and its executable bit.
     """
-
     document = json.loads((delta_root / "delta.json").read_text(encoding="utf-8"))
     if document.get("schemaVersion") != SCHEMA_VERSION:
         raise DeltaError("unsupported delta schema")
@@ -482,7 +417,7 @@ def apply_delta(delta_root: Path, source_root: Path, destination: Path) -> None:
         elif item["type"] == "symlink":
             if not _contained(path, item["target"]):
                 raise DeltaError(f"symlink leaves the root: {path}")
-            os.symlink(item["target"], target)
+            target.symlink_to(item["target"])
         elif item["type"] == "file":
             content = _file_content(item, source_root, delta_root)
             if len(content) != item["size"] or (
@@ -497,7 +432,6 @@ def apply_delta(delta_root: Path, source_root: Path, destination: Path) -> None:
 
 def apply_delta_archive(archive: Path, source_root: Path, destination: Path) -> None:
     """Extract a delta archive and apply it to `source_root` into `destination`."""
-
     with tempfile.TemporaryDirectory() as scratch:
         with tarfile.open(archive, "r:xz") as tar:
             _extract_safely(tar, Path(scratch))
@@ -506,7 +440,6 @@ def apply_delta_archive(archive: Path, source_root: Path, destination: Path) -> 
 
 def check_delta(archive: Path, source_root: Path, target_root: Path) -> None:
     """Raise `DeltaError` unless the published archive rebuilds the target tree."""
-
     with tempfile.TemporaryDirectory() as scratch:
         result = Path(scratch) / "result"
         apply_delta_archive(archive, source_root, result)
@@ -538,26 +471,32 @@ def _write_checked_delta(
         return delta
 
 
-def main(arguments: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", required=True, help="plain SemVer release version")
-    parser.add_argument(
-        "--dist",
-        type=Path,
-        required=True,
-        help="combined release directory; the delta archives are written here",
-    )
-    parsed = parser.parse_args(arguments)
+app = make_app(__doc__)
+
+
+@app.command()
+def cmd_deltas(
+    version: Annotated[
+        str, typer.Option("--version", help="Plain SemVer release version.")
+    ],
+    dist: Annotated[
+        Path,
+        typer.Option(
+            "--dist",
+            help="Combined release directory; the delta archives are written here.",
+        ),
+    ],
+) -> None:
     try:
-        sources = select_sources(list_releases(), parsed.version)
+        sources = select_sources(list_releases(), version)
     except (DeltaError, OSError, ValueError) as problem:
         warning(f"deltas skipped: cannot list releases: {problem}")
-        return 0
+        return
     if not sources:
         info("no published release to build deltas from")
-        return 0
+        return
     for arch in ARCHITECTURES:
-        archive = parsed.dist / runtime_archive_name(arch)
+        archive = dist / runtime_archive_name(arch)
         if not archive.is_file():
             warning(f"deltas skipped for {arch}: {archive.name} is missing")
             continue
@@ -566,7 +505,7 @@ def main(arguments: list[str] | None = None) -> int:
             for source in sources:
                 try:
                     delta = _write_checked_delta(
-                        parsed.version, source, arch, parsed.dist, target_root
+                        version, source, arch, dist, target_root
                     )
                 except (
                     DeltaError,
@@ -580,4 +519,7 @@ def main(arguments: list[str] | None = None) -> int:
                     warning(f"skipping {arch} delta from v{source}: {problem}")
                 else:
                     info(f"wrote {delta.name}")
-    return 0
+
+
+def main(arguments: list[str] | None = None) -> int:
+    return run_app(app, arguments, prog_name="-m scripts release deltas")

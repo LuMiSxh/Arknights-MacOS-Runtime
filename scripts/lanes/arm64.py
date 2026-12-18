@@ -57,7 +57,6 @@ def build_runtime(
     source_commit: str,
 ) -> Path:
     """Build the native-arm64 runtime and return the path of its provenance fragment."""
-
     lock = load_lock(LOCK_PATH)
     lane = require_external_lock(TARGET.name)
     root = BUILD_ROOT / TARGET.arch

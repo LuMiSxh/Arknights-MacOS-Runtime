@@ -4,7 +4,7 @@ import json
 import re
 from pathlib import Path
 
-REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 
 # Unset (or a missing value) enables the feature.
 _UNSET_MEANS_ON = re.compile(

@@ -14,10 +14,9 @@ Mentions use two mechanisms:
 import re
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
 
 from scripts.build_common import NATIVE_ARM64_TARGET
-from scripts.lock.model import DEFAULT_LANE
+from scripts.lock.model import DEFAULT_LANE, Lock
 from scripts.pins import SHORT_LENGTH, PinError, read_lock
 
 DESCRIBE = re.compile(r"(?P<tag>.+)-(?P<count>\d+)-g[0-9a-f]+")
@@ -64,40 +63,44 @@ def _link(repository: str, commit: str) -> str:
     return f"[`{slug}@{short}`](https://github.com/{slug}/tree/{commit})"
 
 
-def pins_from_lock(lock: dict[str, Any]) -> dict[str, str]:
+def pins_from_lock(lock: Lock) -> dict[str, str]:
     """Derive every pin key that a marker or an allowlisted file may name."""
-
     pins: dict[str, str] = {}
-    lane = lock["lanes"][DEFAULT_LANE]
+    lane = lock.lane(DEFAULT_LANE)
     for name in ("wine", "dxmt"):
-        source = lane["sources"][name]
-        pins[f"{name}.commit"] = source["commit"]
-        pins[f"{name}.short"] = source["commit"][:SHORT_LENGTH]
-        pins[f"{name}.version"] = source["version"]
-        pins[f"{name}.link"] = _link(source["repository"], source["commit"])
+        source = lane.sources[name]
+        if source.version is None:
+            raise PinError(f"{DEFAULT_LANE}.sources.{name} has no version")
+        pins[f"{name}.commit"] = source.commit
+        pins[f"{name}.short"] = source.commit[:SHORT_LENGTH]
+        pins[f"{name}.version"] = source.version
+        pins[f"{name}.link"] = _link(source.repository, source.commit)
     describe = DESCRIBE.fullmatch(pins["dxmt.version"])
     pins["dxmt.tag"] = describe["tag"] if describe else pins["dxmt.version"]
     pins["dxmt.build"] = (
         f"{describe['tag']}-{describe['count']}" if describe else pins["dxmt.version"]
     )
     pins["dxmt.describe"] = "v" + pins["dxmt.version"]
-    artifact = lane["base"]
-    release = DOWNLOAD_TAG.search(artifact["url"])
+    base = lane.base
+    if base is None:
+        raise PinError(f"{DEFAULT_LANE} has no base archive")
+    release = DOWNLOAD_TAG.search(base.download.url)
     if release is None:
-        raise PinError(f"cannot read the release tag from {artifact['url']}")
+        raise PinError(f"cannot read the release tag from {base.download.url}")
     pins["base.tag"] = release["tag"]
     pins["base.version"] = release["tag"].removeprefix("v")
-    pins["base.url"] = artifact["url"]
-    pins["base.sha256"] = artifact["sha256"]
-    pins["base.recipe"] = artifact["recipe"]["commit"]
-    pins["base.recipeShort"] = artifact["recipe"]["commit"][:SHORT_LENGTH]
-    nixpkgs = lock["shared"]["nixpkgs"]
-    pins["nixpkgs.commit"] = nixpkgs["commit"]
-    pins["nixpkgs.short"] = nixpkgs["commit"][:SHORT_LENGTH]
-    pins["nixpkgs.link"] = _link(nixpkgs["repository"], nixpkgs["commit"])
-    external = lock["lanes"][NATIVE_ARM64_TARGET]["artifact"]
-    pins["wine-arm64.release"] = external["release"]
-    pins["wine-arm64.sha256"] = external["sha256"]
+    pins["base.url"] = base.download.url
+    pins["base.sha256"] = base.download.sha256
+    pins["base.recipe"] = base.recipe.commit
+    pins["base.recipeShort"] = base.recipe.commit[:SHORT_LENGTH]
+    pins["nixpkgs.commit"] = lock.nixpkgs.commit
+    pins["nixpkgs.short"] = lock.nixpkgs.commit[:SHORT_LENGTH]
+    pins["nixpkgs.link"] = _link(lock.nixpkgs.repository, lock.nixpkgs.commit)
+    external = lock.lane(NATIVE_ARM64_TARGET).artifact
+    if external is None:
+        raise PinError(f"{NATIVE_ARM64_TARGET} has no external artifact")
+    pins["wine-arm64.release"] = external.release
+    pins["wine-arm64.sha256"] = external.sha256
     return pins
 
 
@@ -166,7 +169,6 @@ def rewrite_markdown(
     text: str, pins: dict[str, str], name: str, stale: list[str]
 ) -> str:
     """Return the text with every marker regenerated. Fenced code blocks stay as is."""
-
     parts: list[str] = []
     cursor = 0
     for fence in FENCE.finditer(text):
@@ -192,7 +194,6 @@ def rewrite_allowlisted(
     name: str,
 ) -> str:
     """Replace the old value of each listed pin. Fail when the new value is missing."""
-
     for key in keys:
         if old[key] != new[key]:
             text = _token(old[key]).sub(new[key].replace("\\", r"\\"), text)
@@ -216,7 +217,6 @@ def plan_rewrites(
     allowlist: dict[str, tuple[str, ...]],
 ) -> tuple[dict[Path, str], list[str]]:
     """Return the new text of every changed mention and the list of stale markers."""
-
     changes: dict[Path, str] = {}
     stale: list[str] = []
     for path in markdown_files(root):
@@ -241,7 +241,6 @@ def run_check(
     root: Path, allowlist: dict[str, tuple[str, ...]] = ALLOWLIST
 ) -> list[str]:
     """Return one line per mention that disagrees with the lock."""
-
     pins = pins_from_lock(read_lock(root))
     problems: list[str] = []
     for path in markdown_files(root):

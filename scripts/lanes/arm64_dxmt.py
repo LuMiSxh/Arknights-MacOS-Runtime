@@ -64,7 +64,6 @@ MACHO_64_REVERSED = 0xCFFAEDFE
 
 def parse_version(value: str) -> tuple[int, int]:
     """Return the major and minor components of a deployment target string."""
-
     parts = value.split(".")
     try:
         return int(parts[0]), int(parts[1]) if len(parts) > 1 else 0
@@ -74,7 +73,6 @@ def parse_version(value: str) -> tuple[int, int]:
 
 def deployment_target(lane: Lane, environment: dict[str, str]) -> str:
     """Return the lane minimum macOS and reject an inconsistent environment."""
-
     deployment = lane.minimum_macos
     requested = environment.get("MACOSX_DEPLOYMENT_TARGET", deployment)
     if requested != deployment:
@@ -86,7 +84,6 @@ def deployment_target(lane: Lane, environment: dict[str, str]) -> str:
 
 def macho_minimum_macos(path: Path) -> tuple[int, int] | None:
     """Read `LC_BUILD_VERSION` or `LC_VERSION_MIN_MACOSX` from a thin Mach-O."""
-
     data = path.read_bytes()
     if len(data) < 32:
         return None
@@ -117,7 +114,6 @@ def macho_minimum_macos(path: Path) -> tuple[int, int] | None:
 
 def reject_macho_above(root: Path, maximum: tuple[int, int]) -> None:
     """Reject a Mach-O in the DXMT install whose `minos` is above the floor."""
-
     for path in sorted(root.rglob("*")):
         if path.is_symlink() or not path.is_file() or not is_macho(path):
             continue
@@ -132,7 +128,6 @@ def reject_macho_above(root: Path, maximum: tuple[int, int]) -> None:
 
 def verify_dxmt_install(install: Path) -> None:
     """Require every DXMT payload that the assembled runtime consumes."""
-
     for relative in REQUIRED_DXMT_FILES:
         if not (install / relative).is_file():
             raise BuildError(f"the DXMT install is missing {relative}")
@@ -140,7 +135,6 @@ def verify_dxmt_install(install: Path) -> None:
 
 def verify_minimal_wine_outputs(build: Path) -> None:
     """Require every Wine file that the DXMT build links against."""
-
     for relative in MINIMAL_WINE_TARGETS:
         if not (build / relative).is_file():
             raise BuildError(f"the minimal Wine build is missing {relative}")
@@ -241,7 +235,6 @@ def _apply_dxmt_patches(builder: Builder, lock: Lock, lane: Lane, source: Path) 
 
     The reset keeps submodules and ignored files, so rebuilds stay incremental.
     """
-
     builder.run("git", "reset", "--hard", lane.sources["dxmt"].commit, cwd=source)
     builder.run("git", "clean", "-fd", cwd=source)
     patches = sorted(
@@ -288,7 +281,6 @@ def stage_winemac_so(build: Path, wine_install: Path) -> None:
     DXMT's native `winemetal.so` links `winemac.so` and `ntdll.so`. The minimal
     build produces `ntdll.so`; the macOS driver comes from the external tree.
     """
-
     destination = build / "dlls" / "winemac.drv" / "winemac.so"
     if destination.is_file():
         return
@@ -329,7 +321,6 @@ def build_dxmt_arm64(
     builder: Builder, lock: Lock, target: Target, lane: Lane, root: Path
 ) -> Path:
     """Build the ARM64EC DXMT payload under `root` and return its install tree."""
-
     _prepare_toolchain(builder)
     deployment = deployment_target(lane, builder.environment)
     llvm = _resolve_llvm(builder, None)

@@ -8,11 +8,11 @@ import os
 import re
 import stat
 import tarfile
-import urllib.request
 from collections.abc import Callable, Collection, Iterator, Sequence
 from pathlib import Path, PurePosixPath
 
-from .console import Progress
+from .console import make_download_progress
+from .http import download_file
 
 CHUNK_SIZE = 1024 * 1024
 DOWNLOAD_TIMEOUT_SECONDS = 60
@@ -29,7 +29,6 @@ class ArtifactError(RuntimeError):
 
 def sha256(path: Path) -> str:
     """Return the SHA-256 of a file, read in blocks."""
-
     digest = hashlib.sha256()
     with path.open("rb") as source:
         while chunk := source.read(CHUNK_SIZE):
@@ -37,45 +36,11 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def read_checksum(checksum: Path, artifact_name: str) -> str:
-    """Return the SHA-256 that a `.sha256` file records for `artifact_name`."""
-
-    lines = [
-        line.strip()
-        for line in checksum.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
-    if len(lines) != 1:
-        raise ArtifactError(f"{checksum.name} must contain one record")
-    fields = lines[0].split(maxsplit=1)
-    if len(fields) != 2 or SHA256_PATTERN.fullmatch(fields[0]) is None:
-        raise ArtifactError(f"{checksum.name} has invalid syntax")
-    named = fields[1].removeprefix("*")
-    if named != artifact_name:
-        raise ArtifactError(
-            f"{checksum.name} names {named!r}, expected {artifact_name!r}"
-        )
-    return fields[0]
-
-
-def verify_checksum(artifact: Path, checksum: Path) -> str:
-    """Return the SHA-256 of `artifact` after it matches a legacy `.sha256` sidecar."""
-
-    expected = read_checksum(checksum, artifact.name)
-    actual = sha256(artifact)
-    if actual != expected:
-        raise ArtifactError(
-            f"{artifact.name} SHA-256 does not match its checksum: {actual} != {expected}"
-        )
-    return actual
-
-
 def write_checksums(directory: Path, *, exclude: Collection[str] = ()) -> Path:
     """Write `SHA256SUMS` for every file in `directory` except the excluded names.
 
     Each line is `<hex>  <name>`, sorted by name, so `shasum -a 256 -c` accepts it.
     """
-
     names = sorted(
         path.name
         for path in directory.iterdir()
@@ -91,7 +56,6 @@ def write_checksums(directory: Path, *, exclude: Collection[str] = ()) -> Path:
 
 def read_checksums(path: Path) -> dict[str, str]:
     """Return the name to SHA-256 map of a `SHA256SUMS` file."""
-
     sums: dict[str, str] = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         digest, separator, name = line.partition("  ")
@@ -103,7 +67,6 @@ def read_checksums(path: Path) -> dict[str, str]:
 
 def verify_listed(artifact: Path, checksums: Path) -> str:
     """Return the SHA-256 of `artifact` after `SHA256SUMS` lists the same digest."""
-
     expected = read_checksums(checksums).get(artifact.name)
     if expected is None:
         raise ArtifactError(f"{checksums.name} does not list {artifact.name}")
@@ -127,7 +90,6 @@ def _walk(source: Path, name: str) -> Iterator[tuple[str, Path]]:
 
 def _members(entries: Sequence[tuple[Path, str]]) -> dict[str, Path | None]:
     """Return every member by archive name. Parents that no entry names map to None."""
-
     members: dict[str, Path | None] = {}
     for source, arcname in entries:
         for name, path in _walk(source, arcname):
@@ -155,7 +117,7 @@ def _info(
     status = os.lstat(source)
     if stat.S_ISLNK(status.st_mode):
         info.type = tarfile.SYMTYPE
-        info.linkname = os.readlink(source)
+        info.linkname = str(source.readlink())
         info.mode = 0o777
     elif stat.S_ISDIR(status.st_mode):
         info.type = tarfile.DIRTYPE
@@ -184,7 +146,6 @@ def write_archive(
     for directories and executable files, and 0644 for other files. Hard links, devices,
     and FIFOs are rejected. The xz stream has a CRC64 check.
     """
-
     members = _members(entries)
     path = directory / tar_name
     hard_links: set[tuple[int, int]] = set()
@@ -215,7 +176,6 @@ def fetch_verified(
     `.part` file. It replaces `destination` only after its size and digest match. `fetch`
     replaces the network read in tests.
     """
-
     if destination.is_file() and sha256(destination) == expected_sha256:
         return destination
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -235,25 +195,22 @@ def fetch_verified(
 
 def download_unverified(url: str, destination: Path, *, label: str) -> Path:
     """Stream `url` into `destination` for a caller that verifies the bytes itself."""
-
     destination.parent.mkdir(parents=True, exist_ok=True)
     _download(url, destination, label)
     return destination
 
 
 def _download(url: str, partial: Path, label: str) -> None:
-    with (
-        urllib.request.urlopen(url, timeout=DOWNLOAD_TIMEOUT_SECONDS) as response,
-        partial.open("wb") as output,
-    ):
-        content_length = response.headers.get("Content-Length", "")
-        total = int(content_length) if content_length.isdigit() else 0
-        progress = Progress(label, total)
-        current = 0
-        try:
-            while chunk := response.read(CHUNK_SIZE):
-                output.write(chunk)
-                current += len(chunk)
-                progress.update(current)
-        finally:
-            progress.finish()
+    with make_download_progress() as progress:
+        task_id = progress.add_task(label, total=None)
+
+        def on_progress(written: int, total: int | None) -> None:
+            progress.update(task_id, completed=written, total=total)
+
+        download_file(
+            url,
+            partial,
+            timeout=float(DOWNLOAD_TIMEOUT_SECONDS),
+            on_progress=on_progress,
+            redact_url=True,
+        )

@@ -16,9 +16,9 @@ class ArchiveDeterminismTests(unittest.TestCase):
             tree = root / "Runtime"
             (tree / "bin").mkdir(parents=True)
             (tree / "bin" / "tool").write_bytes(b"tool")
-            os.chmod(tree / "bin" / "tool", 0o755)
+            (tree / "bin" / "tool").chmod(0o755)
             (tree / "data.txt").write_bytes(b"data")
-            os.symlink("tool", tree / "bin" / "link")
+            (tree / "bin" / "link").symlink_to("tool")
             name = runtime_archive_name("arm64")
             (root / "first").mkdir()
             (root / "second").mkdir()

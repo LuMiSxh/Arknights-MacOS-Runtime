@@ -4,16 +4,17 @@
 
 Each input directory holds `provenance-<ARCH>.json` fragments and the files they name. The
 command checks every archive against its fragment. It then writes
-one `provenance.json` and one `THIRD-PARTY-NOTICES.txt` for the release. It needs only the
-standard library, so it runs on Linux.
+one `provenance.json` and one `THIRD-PARTY-NOTICES.txt` for the release. It runs on Linux
+without macOS build tools.
 """
 
-import argparse
 import json
 import shutil
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
+
+import typer
 
 from scripts.lanes import (
     REQUIRED_TARGETS,
@@ -22,7 +23,7 @@ from scripts.lanes import (
     release_tag,
 )
 from scripts.lib.artifact import sha256
-from scripts.lib.console import error, success
+from scripts.lib.console import error, make_app, run_app, success
 from scripts.release.verify import (
     ReleaseValidationError,
     normalize_version,
@@ -70,7 +71,6 @@ def _read_fragments(
 
 def _checked_archive(directory: Path, record: Any) -> Path:
     """Return an archive whose bytes and size match its fragment."""
-
     if not isinstance(record, dict) or not isinstance(record.get("name"), str):
         raise CombineError("fragment has no archive record")
     name = record["name"]
@@ -92,7 +92,6 @@ def combine(
     required: Sequence[str],
 ) -> dict[str, Any]:
     """Write the combined release files to `output` and return the merged provenance."""
-
     if normalize_version(version) != version:
         raise CombineError(f"release version must be plain SemVer: {version!r}")
     fragments = _read_fragments(version, inputs)
@@ -136,34 +135,41 @@ def combine(
     return provenance
 
 
-def main(arguments: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", required=True, help="plain SemVer version")
-    parser.add_argument(
-        "--input",
-        type=Path,
-        action="append",
-        required=True,
-        dest="inputs",
-        help="directory of lane outputs; repeat for each lane",
-    )
-    parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument(
-        "--require",
-        default=",".join(REQUIRED_TARGETS),
-        help="comma-separated targets that must be present",
-    )
-    parsed = parser.parse_args(arguments)
-    required = [name for name in parsed.require.split(",") if name]
+app = make_app(__doc__)
+
+
+@app.command()
+def cmd_combine(
+    version: Annotated[str, typer.Option("--version", help="Plain SemVer version.")],
+    inputs: Annotated[
+        list[Path],
+        typer.Option(
+            "--input",
+            help="Directory of lane outputs; repeat for each lane.",
+        ),
+    ],
+    output: Annotated[Path, typer.Option("--output")],
+    require: Annotated[
+        str,
+        typer.Option(
+            "--require",
+            help="Comma-separated targets that must be present.",
+        ),
+    ] = ",".join(REQUIRED_TARGETS),
+) -> None:
+    required = [name for name in require.split(",") if name]
     try:
         combine(
-            version=parsed.version,
-            inputs=parsed.inputs,
-            output=parsed.output,
+            version=version,
+            inputs=inputs,
+            output=output,
             required=required,
         )
     except (CombineError, ReleaseValidationError, OSError, ValueError) as failure:
         error(str(failure))
-        return 1
-    success(f"combined release written to {parsed.output}")
-    return 0
+        raise typer.Exit(1) from failure
+    success(f"combined release written to {output}")
+
+
+def main(arguments: list[str] | None = None) -> int:
+    return run_app(app, arguments, prog_name="-m scripts release combine")

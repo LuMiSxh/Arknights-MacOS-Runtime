@@ -21,7 +21,6 @@ def _run(*command: str, cwd: Path | None = None) -> None:
 
 def source_directory(component: str, lane: Lane) -> str:
     """Name a prepared source directory. The default lane adds no suffix."""
-
     suffix = "" if lane.name == DEFAULT_LANE else f"-{lane.name}"
     return f"{component}{suffix}"
 

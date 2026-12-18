@@ -196,7 +196,9 @@ def _hex_bytes(mapping: dict[str, Any], key: str, context: str) -> bytes:
         raise LockError(f"{context}.{key} must be hexadecimal bytes") from error
 
 
-def _binary_patch(value: Any, context: str, repository_root: Path) -> BinaryPatch:
+def _binary_patch(
+    value: Any, context: str, repository_root: Path, *, verify_files: bool = True
+) -> BinaryPatch:
     mapping = _mapping(value, context)
     _exact_keys(mapping, BINARY_PATCH_KEYS, context)
     before = _hex_bytes(mapping, "before", context)
@@ -206,7 +208,10 @@ def _binary_patch(value: Any, context: str, repository_root: Path) -> BinaryPatc
             f"{context}.before and after must be non-empty and equally long"
         )
     source = _string(mapping, "source", context)
-    _contained_file(repository_root, source)
+    if verify_files:
+        _contained_file(repository_root, source)
+    else:
+        _relative_patch_path(source)
     return BinaryPatch(
         id=_string(mapping, "id", context),
         path=_runtime_path(_required(mapping, "path", context), f"{context}.path"),
@@ -219,7 +224,9 @@ def _binary_patch(value: Any, context: str, repository_root: Path) -> BinaryPatc
     )
 
 
-def _artifact(value: Any, context: str, repository_root: Path) -> Artifact:
+def _artifact(
+    value: Any, context: str, repository_root: Path, *, verify_files: bool = True
+) -> Artifact:
     mapping = _mapping(value, context)
     _exact_keys(
         mapping, frozenset({"catalog", "release", "sha256", "binaryPatches"}), context
@@ -232,7 +239,12 @@ def _artifact(value: Any, context: str, repository_root: Path) -> Artifact:
         _string(mapping, "release", context),
         _hash(mapping, "sha256", context),
         tuple(
-            _binary_patch(patch, f"{context}.binaryPatches[{index}]", repository_root)
+            _binary_patch(
+                patch,
+                f"{context}.binaryPatches[{index}]",
+                repository_root,
+                verify_files=verify_files,
+            )
             for index, patch in enumerate(patches)
         ),
     )
@@ -299,7 +311,9 @@ def _interface(value: Any, context: str) -> Interface:
     )
 
 
-def _lane(name: Any, value: Any, repository_root: Path) -> Lane:
+def _lane(
+    name: Any, value: Any, repository_root: Path, *, verify_files: bool = True
+) -> Lane:
     if not isinstance(name, str) or LANE_NAME.fullmatch(name) is None:
         raise LockError(f"lane name {name!r} must be lowercase")
     context = f"lanes.{name}"
@@ -337,6 +351,7 @@ def _lane(name: Any, value: Any, repository_root: Path) -> Lane:
             _required(mapping, "artifact", context),
             f"{context}.artifact",
             repository_root,
+            verify_files=verify_files,
         )
     return Lane(
         name=name,
@@ -352,10 +367,15 @@ def _lane(name: Any, value: Any, repository_root: Path) -> Lane:
     )
 
 
-def _contained_file(root: Path, relative: str) -> Path:
+def _relative_patch_path(relative: str) -> Path:
     candidate = Path(relative)
     if candidate.is_absolute() or ".." in candidate.parts:
         raise LockError(f"patch path {relative!r} must be repository-relative")
+    return candidate
+
+
+def _contained_file(root: Path, relative: str) -> Path:
+    candidate = _relative_patch_path(relative)
     path = root / candidate
     if path.is_symlink():
         raise LockError(f"patch path {relative!r} must not be a symlink")
@@ -371,21 +391,33 @@ def _contained_file(root: Path, relative: str) -> Path:
 
 
 def _patch_file(
-    value: Any, patch_id: str, lane: str, repository_root: Path
+    value: Any,
+    patch_id: str,
+    lane: str,
+    repository_root: Path,
+    *,
+    verify_files: bool = True,
 ) -> PatchFile:
     context = f"patch {patch_id} for {lane}"
     mapping = _mapping(value, context)
     _exact_keys(mapping, frozenset({"path", "sha256"}), context)
     relative = _string(mapping, "path", context)
     expected = _hash(mapping, "sha256", context)
-    actual = sha256(_contained_file(repository_root, relative))
-    if actual != expected:
-        raise LockError(f"patch {patch_id} hash mismatch: {actual} != {expected}")
+    if verify_files:
+        actual = sha256(_contained_file(repository_root, relative))
+        if actual != expected:
+            raise LockError(f"patch {patch_id} hash mismatch: {actual} != {expected}")
+    else:
+        _relative_patch_path(relative)
     return PatchFile(relative, expected)
 
 
 def _patches(
-    value: Any, lanes: Mapping[str, Lane], repository_root: Path
+    value: Any,
+    lanes: Mapping[str, Lane],
+    repository_root: Path,
+    *,
+    verify_files: bool = True,
 ) -> tuple[Patch, ...]:
     if not isinstance(value, list):
         raise LockError("patches must be an array")
@@ -429,7 +461,13 @@ def _patches(
                     f"patch {patch_id} uses {component}, "
                     f"which the {lane} lane does not build"
                 )
-            files[lane] = _patch_file(file_value, patch_id, lane, repository_root)
+            files[lane] = _patch_file(
+                file_value,
+                patch_id,
+                lane,
+                repository_root,
+                verify_files=verify_files,
+            )
         patches.append(Patch(number, patch_id, component, gate, default, files))
     return tuple(patches)
 
@@ -471,13 +509,11 @@ def _export(
     )
 
 
-def load_lock(path: Path = LOCK_PATH, *, repository_root: Path = ROOT) -> Lock:
-    """Read and validate the lock. Patch files are read from `repository_root`."""
-
-    try:
-        document = _mapping(json.loads(path.read_text(encoding="utf-8")), "lock")
-    except (OSError, json.JSONDecodeError) as error:
-        raise LockError(f"cannot read {path}: {error}") from error
+def parse_lock(
+    raw: Any, *, repository_root: Path = ROOT, verify_files: bool = True
+) -> Lock:
+    """Validate a decoded lock object into typed values."""
+    document = _mapping(raw, "lock")
     if document.get("schemaVersion") != SCHEMA_VERSION:
         raise LockError(f"schemaVersion must be {SCHEMA_VERSION}")
     _exact_keys(
@@ -506,8 +542,28 @@ def load_lock(path: Path = LOCK_PATH, *, repository_root: Path = ROOT) -> Lock:
     if DEFAULT_LANE not in lanes_map:
         raise LockError(f"lanes must include the default lane {DEFAULT_LANE}")
     lanes = {
-        name: _lane(name, value, repository_root) for name, value in lanes_map.items()
+        name: _lane(name, value, repository_root, verify_files=verify_files)
+        for name, value in lanes_map.items()
     }
-    patches = _patches(_required(document, "patches", "lock"), lanes, repository_root)
+    patches = _patches(
+        _required(document, "patches", "lock"),
+        lanes,
+        repository_root,
+        verify_files=verify_files,
+    )
     export = _export(_required(document, "export", "lock"), lanes, patches)
     return Lock(llvm_mingw, nixpkgs, lanes, patches, export)
+
+
+def load_lock(
+    path: Path = LOCK_PATH,
+    *,
+    repository_root: Path = ROOT,
+    verify_files: bool = True,
+) -> Lock:
+    """Read and validate the lock. Patch files are read from `repository_root`."""
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise LockError(f"cannot read {path}: {error}") from error
+    return parse_lock(raw, repository_root=repository_root, verify_files=verify_files)

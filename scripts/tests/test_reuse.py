@@ -5,7 +5,6 @@ import shutil
 from pathlib import Path
 
 import pytest
-from lock_fixture import synthetic_lock
 
 from scripts.lib.artifact import CHECKSUMS_NAME, sha256, write_checksums
 from scripts.release.fingerprint import lane_fingerprint
@@ -16,6 +15,7 @@ from scripts.release.reuse import (
     plan_lanes,
     select_candidate_release,
 )
+from scripts.tests.lock_fixture import synthetic_lock
 
 
 def _write_repo(root: Path) -> Path:

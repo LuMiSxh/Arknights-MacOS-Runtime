@@ -47,7 +47,6 @@ EXCLUDED = [
 
 def lane_patches(lock: Lock, lane: str) -> tuple[Patch, ...]:
     """Return the patches that name a file for `lane`, in registry order."""
-
     return tuple(patch for patch in lock.patches if lane in patch.files)
 
 
@@ -57,7 +56,6 @@ def _file_entry(file: PatchFile) -> dict[str, str]:
 
 def _wine_entry(export: WineBuildNewExport, patch: Patch, order: int) -> dict[str, Any]:
     """Return one Wine entry. The key order is part of the export format."""
-
     entry: dict[str, Any] = {"order": order, **_file_entry(patch.files[export.lane])}
     if patch.gate is not None and not patch.default:
         entry["modifier"] = patch.gate
@@ -71,7 +69,6 @@ def _wine_entry(export: WineBuildNewExport, patch: Patch, order: int) -> dict[st
 
 def export_wine_build_new(lock: Lock) -> str:
     """Return the text of `wine-build-new/lock.json`."""
-
     export = lock.export
     lane = lock.lanes[export.lane]
     carried = lane_patches(lock, export.lane)

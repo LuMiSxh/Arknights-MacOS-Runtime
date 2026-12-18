@@ -2,17 +2,19 @@
 
 """Record a manually started Arknights scene with Metal Performance Trace."""
 
-import argparse
 import json
 import os
 import re
 import subprocess
-import sys
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
+
+import typer
+
+from scripts.lib.console import error, make_app, run_app, success
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OUTPUT_ROOT = ROOT / ".build" / "frametimes"
@@ -107,7 +109,6 @@ def record(
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> Path:
     """Collect one manually controlled window and return its artifact directory."""
-
     case = _case_name(case)
     if seconds <= 0:
         raise FrametimeError("seconds must be greater than zero")
@@ -178,27 +179,33 @@ def record(
         traces=traces,
         overview_paths=overview_paths,
     )
-    print(f"Frametime recording complete: {run_directory}")
+    success(f"Frametime recording complete: {run_directory}")
     return run_directory
 
 
-def main(arguments: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest="command", required=True)
-    record_parser = commands.add_parser("record", help="collect one named time window")
-    record_parser.add_argument("case")
-    record_parser.add_argument("--seconds", type=int, required=True)
-    parsed = parser.parse_args(arguments)
+app = make_app(__doc__, no_args_is_help=True)
 
+
+@app.callback()
+def _callback() -> None:
+    """Record a manually started Arknights scene with Metal Performance Trace."""
+
+
+@app.command("record")
+def cmd_record(
+    case: Annotated[str, typer.Argument()],
+    seconds: Annotated[int, typer.Option("--seconds")],
+) -> None:
+    """Collect one named time window."""
     try:
-        record(parsed.case, seconds=parsed.seconds)
-    except FrametimeError as error:
-        print(f"error: {error}", file=sys.stderr)
-        return 1
-    except subprocess.CalledProcessError as error:
-        print(
-            f"error: metalperftrace exited with status {error.returncode}",
-            file=sys.stderr,
-        )
-        return error.returncode or 1
-    return 0
+        record(case, seconds=seconds)
+    except FrametimeError as failure:
+        error(str(failure))
+        raise typer.Exit(1) from failure
+    except subprocess.CalledProcessError as failure:
+        error(f"metalperftrace exited with status {failure.returncode}")
+        raise typer.Exit(failure.returncode or 1) from failure
+
+
+def main(arguments: list[str] | None = None) -> int:
+    return run_app(app, arguments, prog_name="-m scripts frametime")

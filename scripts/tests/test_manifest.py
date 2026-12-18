@@ -5,9 +5,10 @@ import json
 from pathlib import Path
 
 import pytest
-from lock_fixture import synthetic_lock
+from pydantic import ValidationError
 
-from scripts.release.manifest import finalize
+from scripts.release.manifest import ManifestError, RuntimeReleaseManifest, finalize
+from scripts.tests.lock_fixture import synthetic_lock
 
 LOCK = synthetic_lock([])
 VERSION = "1.0.2"
@@ -161,3 +162,19 @@ def test_sha256sums_lists_every_asset_but_the_release_notes(release):
         line == f"{_digest(release / name)}  {name}"
         for line, name in zip(sums, assets, strict=True)
     )
+
+
+def test_manifest_schema_rejects_unknown_fields_and_invalid_digests(release):
+    manifest = json.loads((release / "runtime-arm64.json").read_text())
+    RuntimeReleaseManifest.model_validate(manifest)
+
+    manifest["archive"]["sha256"] = "not-a-sha256"
+    with pytest.raises(ValidationError):
+        RuntimeReleaseManifest.model_validate(manifest)
+
+    manifest = json.loads((release / "runtime-arm64.json").read_text())
+    manifest["unexpected"] = True
+    with pytest.raises(ValidationError):
+        RuntimeReleaseManifest.model_validate(manifest)
+
+    assert issubclass(ManifestError, ValueError)

@@ -12,9 +12,11 @@ from typing import Any
 from unittest import mock
 
 from scripts import pins
+from scripts.lock.parse import load_lock
+from scripts.lock.serialize import serialize_lock
 from scripts.pins import cli, mentions, resolve
 
-REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 NEW_WINE = "a" * 40
 NEW_DXMT = "b" * 40
 NEW_NIXPKGS = "c" * 40
@@ -122,11 +124,9 @@ class PinsTestCase(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
-        self.lock = json.loads(
-            (REPOSITORY_ROOT / "runtime.lock.json").read_text("utf-8")
-        )
+        self.lock = load_lock(REPOSITORY_ROOT / "runtime.lock.json")
         (self.root / "runtime.lock.json").write_text(
-            json.dumps(self.lock, indent=2) + "\n"
+            serialize_lock(self.lock), encoding="utf-8"
         )
         old = mentions.pins_from_lock(self.lock)
         (self.root / "notice.txt").write_text(
@@ -197,8 +197,9 @@ class UpdateTests(PinsTestCase):
 
         lock = self.lock_on_disk()
         lane = lock["lanes"]["rosetta-x86_64"]
-        original = self.lock["lanes"]["rosetta-x86_64"]
-        self.assertEqual(lane["sources"]["wine"], original["sources"]["wine"])
+        original = self.lock.lane("rosetta-x86_64").sources["wine"]
+        self.assertEqual(lane["sources"]["wine"]["commit"], original.commit)
+        self.assertEqual(lane["sources"]["wine"]["version"], original.version)
         self.assertEqual(lane["sources"]["dxmt"]["commit"], NEW_DXMT)
         kept = next(o for o in result.outcomes if o.component == "wine")
         self.assertEqual(kept.status, "kept")

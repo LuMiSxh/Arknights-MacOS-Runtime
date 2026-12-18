@@ -2,7 +2,6 @@
 
 """Read-only structural and Mach-O validation for an Arknights MacOS Runtime candidate."""
 
-import argparse
 import filecmp
 import json
 import os
@@ -10,9 +9,11 @@ import re
 import struct
 import subprocess
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
-from scripts.lib.console import error, success, warning
+import typer
+
+from scripts.lib.console import error, make_app, run_app, success, warning
 from scripts.lock.model import LOCK_PATH
 from scripts.lock.parse import load_lock
 from scripts.lock.sources import BUILD_ROOT
@@ -80,7 +81,6 @@ def _version(value: str) -> tuple[int, ...]:
 
 def validate_64_bit_only(root: Path) -> None:
     """Reject the 32-bit Wine/DXMT payloads and the media stack dropped in 0.7.0."""
-
     for relative in LEGACY_PAYLOADS:
         if (root / relative).exists():
             raise RuntimeValidationError(f"legacy payload must be absent: {relative}")
@@ -105,7 +105,6 @@ def validate_link_references(path: Path, output: str) -> None:
 
 def _runtime_architecture(required_paths: list[str]) -> str:
     """A lane is ARM64 when its interface names aarch64 Wine module directories."""
-
     if any("/aarch64-" in path for path in required_paths):
         return "aarch64"
     return "x86_64"
@@ -113,7 +112,6 @@ def _runtime_architecture(required_paths: list[str]) -> str:
 
 def _pe_section_offset(table: bytes, rva: int) -> int | None:
     """Map a virtual address to a file offset through the section table."""
-
     for start in range(0, len(table) - 39, 40):
         virtual_size, virtual_address, raw_size, raw_offset = struct.unpack_from(
             "<IIII", table, start + 8
@@ -130,7 +128,6 @@ def _pe_machine(path: Path) -> int:
     An ARM64EC image keeps the x86-64 machine value and marks itself with CHPE
     metadata in the load configuration, so the pointer decides the architecture.
     """
-
     try:
         with path.open("rb") as file:
             dos = file.read(0x40)
@@ -282,42 +279,46 @@ def validate_macho_targets(
     return checked, inherited
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("runtime", type=Path)
-    parser.add_argument("--baseline", type=Path)
-    parser.add_argument("--target")
-    parser.add_argument(
-        "--report", type=Path, help="write the JSON validation report to this path"
-    )
-    parser.add_argument(
-        "--require-64-bit-only",
-        action="store_true",
-        help="reject i386, DXMT x32, GStreamer, and FFmpeg payloads (clean builds)",
-    )
-    arguments = parser.parse_args(argv)
-    lane = load_lock(LOCK_PATH).lane(arguments.target)
-    if arguments.require_64_bit_only and lane.build == "external":
+app = make_app(__doc__)
+
+
+@app.command()
+def cmd_validate(
+    runtime: Annotated[Path, typer.Argument()],
+    baseline: Annotated[Path | None, typer.Option("--baseline")] = None,
+    target: Annotated[str | None, typer.Option("--target")] = None,
+    report: Annotated[
+        Path | None,
+        typer.Option("--report", help="Write the JSON validation report to this path."),
+    ] = None,
+    require_64_bit_only: Annotated[
+        bool,
+        typer.Option(
+            "--require-64-bit-only",
+            help="Reject i386, DXMT x32, GStreamer, and FFmpeg payloads (clean builds).",
+        ),
+    ] = False,
+) -> None:
+    lane = load_lock(LOCK_PATH).lane(target)
+    if require_64_bit_only and lane.build == "external":
         error(
             "external targets keep the i386 WoW64 payload; "
             "do not pass --require-64-bit-only"
         )
-        return 1
+        raise typer.Exit(1)
     required_paths = list(lane.interface.staged_paths())
     try:
-        validate_structure(arguments.runtime, required_paths)
-        if arguments.require_64_bit_only:
-            validate_64_bit_only(arguments.runtime)
-        architecture_count = validate_required_architectures(
-            arguments.runtime, required_paths
-        )
-        validate_metalfx_support(arguments.runtime, lane.interface.features)
+        validate_structure(runtime, required_paths)
+        if require_64_bit_only:
+            validate_64_bit_only(runtime)
+        architecture_count = validate_required_architectures(runtime, required_paths)
+        validate_metalfx_support(runtime, lane.interface.features)
         # The external ARM64 Wine tree is built upstream and sometimes ships binaries
         # with a newer minimum macOS; report them without blocking the release.
         macho_count, inherited_count = validate_macho_targets(
-            arguments.runtime,
+            runtime,
             lane.minimum_macos,
-            arguments.baseline,
+            baseline,
             warn_newer=lane.build == "external",
         )
     except (
@@ -326,15 +327,15 @@ def main(argv: list[str] | None = None) -> int:
         subprocess.CalledProcessError,
     ) as caught_error:
         error(str(caught_error))
-        return 1
-    report = arguments.report or (
-        BUILD_ROOT / "reports" / f"{arguments.runtime.parent.name}-validation.json"
+        raise typer.Exit(1) from caught_error
+    report_path = report or (
+        BUILD_ROOT / "reports" / f"{runtime.parent.name}-validation.json"
     )
-    report.parent.mkdir(parents=True, exist_ok=True)
-    report.write_text(
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(
         json.dumps(
             {
-                "runtime": str(arguments.runtime.resolve()),
+                "runtime": str(runtime.resolve()),
                 "target": lane.name,
                 "deploymentTarget": lane.minimum_macos,
                 "minimumMacOS": lane.minimum_macos,
@@ -350,5 +351,8 @@ def main(argv: list[str] | None = None) -> int:
         encoding="utf-8",
     )
     success(f"Validated {macho_count} Mach-O files")
-    print(report)
-    return 0
+    print(report_path)
+
+
+def main(argv: list[str] | None = None) -> int:
+    return run_app(app, argv, prog_name="-m scripts validate-runtime")

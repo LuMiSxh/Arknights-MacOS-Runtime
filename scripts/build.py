@@ -7,16 +7,18 @@ same files to the output directory. The toolchain stays the caller's job: Nix fo
 rosetta-x86_64, and llvm-mingw through `LLVM_MINGW_ROOT` for native-arm64.
 """
 
-import argparse
 import subprocess
 from pathlib import Path
+from typing import Annotated, Literal
+
+import typer
 
 from scripts.build_common import ROOT, Builder, BuildError
 from scripts.lanes import arm64, x86_64
 from scripts.lanes.arm64_assemble import AssemblyError
 from scripts.lanes.arm64_external import FetchError
 from scripts.lib.artifact import ArtifactError
-from scripts.lib.console import error, success
+from scripts.lib.console import error, make_app, run_app, success
 from scripts.lock.model import LockError
 from scripts.lock.sources import BUILD_ROOT
 from scripts.release.licenses import LicenseError
@@ -40,41 +42,51 @@ FAILURES = (
     subprocess.CalledProcessError,
 )
 
+app = make_app(__doc__)
 
-def main(arguments: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("candidate", "release"))
-    parser.add_argument("--target", required=True, choices=sorted(LANES))
-    parser.add_argument(
-        "--version", required=True, help="plain SemVer version, such as 0.9.0"
-    )
-    parser.add_argument(
-        "--output",
-        type=Path,
-        help="output directory; the default is .build/out/<target>",
-    )
-    parsed = parser.parse_args(arguments)
-    output = (parsed.output or BUILD_ROOT / "out" / parsed.target).resolve()
+
+@app.command()
+def cmd_build(
+    mode: Annotated[Literal["candidate", "release"], typer.Argument()],
+    target: Annotated[
+        Literal["native-arm64", "rosetta-x86_64"], typer.Option("--target")
+    ],
+    version: Annotated[
+        str,
+        typer.Option("--version", help="Plain SemVer version, such as 0.9.0."),
+    ],
+    output: Annotated[
+        Path | None,
+        typer.Option(
+            "--output",
+            help="Output directory; the default is .build/out/<target>.",
+        ),
+    ] = None,
+) -> None:
+    resolved_output = (output or BUILD_ROOT / "out" / target).resolve()
     builder = Builder()
     try:
-        version = normalize_version(parsed.version)
-        if version != parsed.version:
+        normalized = normalize_version(version)
+        if normalized != version:
             raise ReleaseValidationError(
                 f"version must be bare SemVer without a leading v, such as 0.9.0: "
-                f"{parsed.version!r}"
+                f"{version!r}"
             )
         source_commit = builder.capture(
             "git", "-C", str(ROOT), "rev-parse", "--verify", "HEAD"
         ).strip()
-        LANES[parsed.target].build_runtime(
+        LANES[target].build_runtime(
             builder,
-            release=parsed.mode == "release",
-            version=version,
-            output=output,
+            release=mode == "release",
+            version=normalized,
+            output=resolved_output,
             source_commit=source_commit,
         )
     except FAILURES as failure:
         error(str(failure))
-        return 1
-    success(f"wrote {output}")
-    return 0
+        raise typer.Exit(1) from failure
+    success(f"wrote {resolved_output}")
+
+
+def main(arguments: list[str] | None = None) -> int:
+    return run_app(app, arguments, prog_name="-m scripts build")
