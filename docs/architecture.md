@@ -41,7 +41,8 @@ without Rosetta, with FEX for x86_64 programs and DXMT ARM64EC for Direct3D 10 a
 external: the Wine payload is built in
 [wine-build-new](https://github.com/riverfog7/wine-build-new), and this repository builds DXMT,
 repacks the tree, and validates it. The lane requires macOS 26.5 or newer, because earlier releases
-lack the custom x18 register ABI that Wine needs. `rosetta-x86_64` stays the default. See
+lack the custom x18 register ABI that Wine needs. `native-arm64` is the default on macOS 26.5 and
+newer; `rosetta-x86_64` remains in maintenance-only mode for macOS 15 through 26.4. See
 [the ARM64 documentation](arm/README.md).
 
 ## Runtime lock

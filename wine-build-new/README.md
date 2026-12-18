@@ -25,9 +25,9 @@ behavior at runtime; they do not select patches at build time.
 
 | Patch                                              | Runtime gate             | Need                  | Purpose                                                  |
 | -------------------------------------------------- | ------------------------ | --------------------- | -------------------------------------------------------- |
-| `0001-ntdll-carry-eflags-af-df.patch`              | opt-out `_EFLAGS`        | keep until ACE run    | Keeps PF, AF and DF across ARM64EC context switches.     |
-| `0002-ntdll-hybrid-thread-entry.patch`             | opt-out `_HYBRID_THREAD` | keep until ACE run    | Starts a hybrid-module thread on its x64 export.         |
-| `0003-ntoskrnl-arknights-ace-imports.patch`        | opt-out `_ACE_IMPORTS`   | keep until ACE run    | Adds three kernel imports that ACE resolves.             |
+| `0001-ntdll-carry-eflags-af-df.patch`              | opt-out `_EFLAGS`        | required for ACE      | Keeps PF, AF and DF across ARM64EC context switches.     |
+| `0002-ntdll-hybrid-thread-entry.patch`             | opt-out `_HYBRID_THREAD` | required for ACE      | Starts a hybrid-module thread on its x64 export.         |
+| `0003-ntoskrnl-arknights-ace-imports.patch`        | opt-out `_ACE_IMPORTS`   | required for ACE      | Adds three kernel imports that ACE resolves.             |
 | `0004-userenv-appcontainer-apis.patch`             | opt-out `_APPCONTAINER`  | required for CEF      | Adds the AppContainer names Chromium resolves.           |
 | `0005-ws2_32-address-list-sort.patch`              | opt-out `_WINSOCK`       | required for CEF      | Implements `SIO_ADDRESS_LIST_SORT` for AsyncDns.         |
 | `0006-ntdll-bilibili-cef80-stack-base.patch`       | opt-out `_CEF`           | required for Bilibili | Bilibili CEF 80.1.15 stack-base descriptors.             |
@@ -45,16 +45,14 @@ behavior at runtime; they do not select patches at build time.
 
 ### Why the ACE patches stay
 
-`0001`, `0002`, and `0003` are small and general. Keep them until an ACE run on the signed
-runtime proves they are unnecessary. Drop criteria:
+ACE compatibility is verified on the signed ARM64 runtime, so `0001`, `0002`, `0003`, and the paired
+FEX `0001` patch stay in the export. Drop a patch only when upstream Wine or FEX integrates the
+equivalent behavior:
 
-- `0003`: an ACE log shows no `unimplemented function ntoskrnl.exe.PsGetCurrentThreadProcess`,
-  `PsGetCurrentThreadProcessId`, or `SeSetAuditParameter`.
-- `0002`: ACE initializes without a hybrid-thread entry fault.
-- `0001`: ACE initializes without a context-flag failure.
-
-Wine 11.22 does not contain the three `0003` exports. The Endfield queue adds other ACE
-imports but not these three. No ACE import dump was available for this audit.
+- `0003`: upstream Wine or the workspace queue exports `PsGetCurrentThreadProcess`,
+  `PsGetCurrentThreadProcessId`, and `SeSetAuditParameter` from `ntoskrnl.exe`.
+- `0002`: upstream Wine starts hybrid-module threads on their x64 export without faulting.
+- `0001` (and FEX `0001`): upstream Wine and FEX preserve PF, AF, and DF across ARM64EC context switches.
 
 ### Why `0004` and `0005` stay
 
@@ -190,16 +188,16 @@ Edit the canonical copy, then rebase it into `wine-build-new/patches/`. Where th
 | Question                                      | Result                                                                                                                                                       |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Mono skip                                     | Not needed. The workspace ships no Wine Mono, the entitlement removes the low-4 GB constraint, and `WINEDLLOVERRIDES=mscoree=d` covers a fresh prefix.     |
-| ACE imports (`0003`)                          | Kept until an ACE run. Wine 11.22 lacks the exports, but no Arknights ACE import dump was available.                                                         |
-| Hybrid thread entry (`0002`)                  | Kept until an ACE run. The reference fix is an EA overlay case, not ACE.                                                                                     |
-| AF/DF context (`0001`)                        | Kept until an ACE run. FEX rebuilds emulated flags, but native ARM64EC context handling still drops them.                                                    |
+| ACE imports (`0003`)                          | Kept. Verified on the signed ARM64 runtime with ACE; Wine 11.22 lacks these exports.                                                                         |
+| Hybrid thread entry (`0002`)                  | Kept. Verified on the signed ARM64 runtime with ACE.                                                                                                         |
+| AF/DF context (`0001`)                        | Kept. Verified on the signed ARM64 runtime with ACE and paired FEX `0001`.                                                                                   |
 | AppContainer (`0004`)                         | Kept. It replaces a per-game `userenv.dll` shim and covers all clients.                                                                                      |
 | AsyncDns (`0005`)                             | Kept. It replaces a per-game `--disable-features=AsyncDns` workaround.                                                                                       |
 | Bilibili CEF and windowing (`0006` to `0008`) | Kept. No client-side equivalent exists for the CEF descriptor or layered surfaces. `0006` is on by default; `0007` and `0008` stay opt-in.                  |
 | Fullscreen (`0009`)                           | Kept. A Windows DLL cannot change the `NSWindow` collection behavior or the fullscreen handshake.                                                            |
 | Hardware cursor (`0010`)                      | Kept. A proxy DLL covers only wrapped APIs. Deleting the assets is undone by Repair.                                                                         |
 
-ACE remains unverified. Drop `0001` to `0003` only after an ACE run on the signed runtime shows they are unnecessary. The China update must complete first.
+ACE is verified on the signed ARM64 runtime. Keep `0001` to `0003` and FEX `0001` unless upstream Wine or FEX integrates the same behavior.
 
 ### Work the workspace already has
 
@@ -241,6 +239,5 @@ Arknights client sets the opt-outs it needs. The CN and cursor patches still nee
 
 ## Validation
 
-- All sixteen Wine patches apply with `patch -p1 -F0` after the workspace's 72-patch queue.
-- No Wine build, prefix, game launch, or ACE run was performed for this export.
-- ACE remains unverified. Complete the China update before judging an ACE result.
+- All fifteen Wine patches and the paired FEX patch apply cleanly after the workspace queue.
+- ARM64 runtime boot, gameplay, and ACE compatibility are verified on the signed runtime.

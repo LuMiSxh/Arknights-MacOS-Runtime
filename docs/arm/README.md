@@ -1,10 +1,6 @@
 # Native ARM64 runtime
 
-The ARM64 lane builds a native ARM64 Wine runtime for macOS 26.5 or newer. The x86_64 lane runs Wine
-under Rosetta 2 and remains the default. The Wine payload is built outside this repository; this
-repository builds DXMT, repacks the client tree, validates it, and creates a draft release.
-
-The x86_64 lane stays the default until the game passes the compatibility checks. ACE is untested on the ARM64 lane.
+The ARM64 lane builds a native ARM64 Wine runtime for macOS 26.5 or newer. It is the default lane on macOS 26.5 and newer, and ACE compatibility is verified on it. The x86_64 lane runs Wine under Rosetta 2 and remains in maintenance-only mode for macOS 15 through 26.4. The Wine payload is built outside this repository; this repository builds DXMT, repacks the client tree, validates it, and creates a draft release.
 
 Wine needs the custom `x18` register ABI that macOS 26.5 added (Brendan Shanks, CodeWeavers, wine-devel, 2026-08-07: [thread](https://list.winehq.org/hyperkitty/list/wine-devel@list.winehq.org/thread/CKG5CEN2BE5VRXZ7O7NX4YUSBH3247WH/)). Probe run 45790461426 ran runtime v1.0.2 on GitHub-hosted `macos-26` (26.7.2, VM): `wineboot --init` exited 0, `cmd /c ver` printed `Microsoft Windows 10.0.19045`, and the logs had no `custom x18 ABI not available`. On `macos-15` (15.8.2), Wine failed earlier with `failed to map the shared user data`. The `smoke-arm64` release job repeats this check.
 

@@ -8,10 +8,12 @@ Before a release, move the upstream pins with `just pins update`. See [updating 
 
 ## Lanes
 
-| Lane               | Target           | Runner     | Tag      |
-| ------------------ | ---------------- | ---------- | -------- |
-| x86_64 (Rosetta 2) | `rosetta-x86_64` | `xcode-27` | `vX.Y.Z` |
-| ARM64              | `native-arm64`   | `macos-26` | `vX.Y.Z` |
+| Lane               | Target           | Runner     | Tag      | Status                                                 |
+| ------------------ | ---------------- | ---------- | -------- | ------------------------------------------------------ |
+| ARM64              | `native-arm64`   | `macos-26` | `vX.Y.Z` | Primary lane (macOS 26.5+)                             |
+| x86_64 (Rosetta 2) | `rosetta-x86_64` | `xcode-27` | `vX.Y.Z` | Maintenance-only (macOS 15–26.4; reuse when unchanged) |
+
+During 1.1.x, `rosetta-x86_64` is maintenance-only. Plan it as `reuse-x86_64` unless a critical security or breakage fix changes its inputs.
 
 The client pins the release archive URL and SHA-256 in its `runtime.json`. There is no runtime update feed, no latest-release lookup, and no feed signing key. A runtime update needs a new client version.
 
