@@ -12,7 +12,7 @@ from scripts.release.provenance import (
     validation_provenance,
 )
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 
 
 class ValidationProvenanceTests(unittest.TestCase):

@@ -4,7 +4,6 @@ import fnmatch
 import hashlib
 import io
 import json
-import os
 import tarfile
 import tempfile
 import unittest
@@ -70,7 +69,7 @@ def _write_tree(
     for relative, target in links.items():
         path = root / relative
         path.parent.mkdir(parents=True, exist_ok=True)
-        os.symlink(target, path)
+        path.symlink_to(target)
 
 
 def _operations(archive: Path, scratch: Path) -> set[str]:

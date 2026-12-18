@@ -7,9 +7,10 @@ checks and rewrites each mention of a pin. `cli` holds the commands:
 `-m scripts pins update|check|export`.
 """
 
-import json
 from pathlib import Path
-from typing import Any
+
+from scripts.lock.model import Lock, LockError
+from scripts.lock.parse import load_lock
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCK_NAME = "runtime.lock.json"
@@ -20,8 +21,8 @@ class PinError(RuntimeError):
     """A pin cannot be resolved, rewritten, or verified."""
 
 
-def read_lock(root: Path) -> dict[str, Any]:
+def read_lock(root: Path) -> Lock:
     try:
-        return json.loads((root / LOCK_NAME).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as failure:
+        return load_lock(root / LOCK_NAME, repository_root=root, verify_files=False)
+    except LockError as failure:
         raise PinError(f"cannot read {LOCK_NAME}: {failure}") from failure

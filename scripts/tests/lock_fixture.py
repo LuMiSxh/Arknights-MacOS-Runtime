@@ -58,7 +58,6 @@ def patch_entry(
 
 def synthetic_lock(patches: list[dict[str, Any]]) -> dict[str, Any]:
     """Return a valid lock with fixed pins and the given patch registry."""
-
     return {
         "schemaVersion": 4,
         "shared": {

@@ -7,14 +7,17 @@ command checks the index against `runtime.lock.json`, the build script, and the
 realised component inventory. It then writes `Licenses/` and `NOTICE.md`.
 """
 
-import argparse
 import json
 import re
 import shutil
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Annotated, Any, Literal
 
-from scripts.lib.console import error, success, warning
+import typer
+
+from scripts.lib.console import error, make_app, run_app, success, warning
+from scripts.lock.model import Lock, LockError, Source
+from scripts.lock.parse import load_lock
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 LICENSES_DIRECTORY = "LICENSES"
@@ -102,7 +105,6 @@ class LicenseError(ValueError):
 
 def spdx_identifiers(expression: str) -> set[str]:
     """Return the license and exception identifiers of an SPDX expression."""
-
     tokens = SPDX_TOKEN.findall(expression)
     if not tokens or "".join(tokens) != re.sub(r"\s+", "", expression):
         raise LicenseError(f"invalid SPDX expression: {expression!r}")
@@ -136,15 +138,25 @@ def _regular(licenses_root: Path, relative: str) -> bool:
     return path.is_file() and not path.is_symlink() and path.stat().st_size > 0
 
 
-def _lock_entry(lock: dict[str, Any], dotted: str) -> Any:
-    node: Any = lock
-    for part in dotted.split("."):
-        node = node.get(part) if isinstance(node, dict) else None
-    return node
+def _lock_source(lock: Lock, dotted: str) -> Source | None:
+    parts = dotted.split(".")
+    if len(parts) == 4 and parts[0] == "lanes" and parts[2] == "sources":
+        lane = lock.lanes.get(parts[1])
+        return lane.sources.get(parts[3]) if lane is not None else None
+    if (
+        len(parts) == 5
+        and parts[0] == "lanes"
+        and parts[2] == "base"
+        and parts[3] == "provenance"
+    ):
+        lane = lock.lanes.get(parts[1])
+        if lane is not None and lane.base is not None:
+            return lane.base.provenance.get(parts[4])
+    return None
 
 
 def _component_problems(
-    component: object, licenses_root: Path, lock: dict[str, Any]
+    component: object, licenses_root: Path, lock: Lock
 ) -> list[str]:
     if not isinstance(component, dict):
         return ["a component entry is not an object"]
@@ -235,20 +247,19 @@ def _component_problems(
 
     lock_key = component.get("lock")
     if isinstance(lock_key, str):
-        pin = _lock_entry(lock, lock_key)
-        if not isinstance(pin, dict):
+        pin = _lock_source(lock, lock_key)
+        if pin is None:
             problem(f"lock entry {lock_key} does not exist")
         else:
-            if str(pin.get("commit")) not in str(component.get("source", "")):
+            if pin.commit not in str(component.get("source", "")):
                 problem(f"source does not name the locked commit of {lock_key}")
-            if "version" in pin and pin["version"] != component.get("version"):
+            if pin.version is not None and pin.version != component.get("version"):
                 problem(f"version does not match {lock_key}.version")
     return problems
 
 
 def direct_nix_packages(build_script: Path) -> set[str]:
     """Return the Nix packages that the build script builds and links against."""
-
     try:
         script = build_script.read_text(encoding="utf-8")
     except OSError as problem:
@@ -263,20 +274,18 @@ def validate_index(
     index: dict[str, Any],
     *,
     licenses_root: Path,
-    lock: dict[str, Any],
+    lock: Lock,
     nix_packages: set[str],
     target: str = DEFAULT_TARGET,
 ) -> None:
     """Raise `LicenseError` with every problem found in the index."""
-
     if target not in TARGETS:
         raise LicenseError(f"unknown target: {target}")
     problems: list[str] = []
     if index.get("schemaVersion") != SCHEMA_VERSION:
         problems.append(f"schemaVersion must be {SCHEMA_VERSION}")
     nixpkgs_commit = (index.get("nixpkgs") or {}).get("commit")
-    locked_commit = _lock_entry(lock, "shared.nixpkgs.commit")
-    if nixpkgs_commit != locked_commit:
+    if nixpkgs_commit != lock.nixpkgs.commit:
         problems.append("nixpkgs commit does not match runtime.lock.json")
     components = index.get("components")
     if not isinstance(components, list) or not components:
@@ -327,7 +336,6 @@ def validate_index(
 
 def parse_inventory(text: str) -> list[dict[str, str]]:
     """Return the Nix library rows of the runtime component inventory."""
-
     rows = [line.split("\t") for line in text.splitlines()]
     if not rows or rows[0] != ["component", "role", "source"]:
         raise LicenseError("runtime component inventory has invalid syntax")
@@ -349,7 +357,6 @@ def resolve_shipped(
     target: str = DEFAULT_TARGET,
 ) -> dict[str, Any]:
     """Return the index of the shipped components with the realised Nix versions."""
-
     if target not in TARGETS:
         raise LicenseError(f"unknown target: {target}")
     shipping = [
@@ -462,7 +469,6 @@ def render_notice(index: dict[str, Any], licenses_root: Path) -> str:
 
 def needed_files(shipped: dict[str, Any]) -> list[str]:
     """Return the license and notice files that the shipped components name."""
-
     return sorted(
         {
             relative
@@ -477,7 +483,6 @@ def needed_files(shipped: dict[str, Any]) -> list[str]:
 
 def third_party_notices(repository_root: Path, inventory: Path, target: str) -> str:
     """Return one lane's notices: the notice table, then every license text it names."""
-
     licenses_root = repository_root / LICENSES_DIRECTORY
     shipped = generate(repository_root, None, inventory=inventory, target=target)
     sections = [render_notice(shipped, licenses_root)]
@@ -495,11 +500,13 @@ def generate(
     target: str = DEFAULT_TARGET,
 ) -> dict[str, Any]:
     """Validate the index. If `output` is set, write `Licenses/` and `NOTICE.md` there."""
-
     licenses_root = repository_root / LICENSES_DIRECTORY
     try:
-        lock = json.loads((repository_root / "runtime.lock.json").read_text("utf-8"))
-    except (OSError, ValueError) as problem:
+        lock = load_lock(
+            repository_root / "runtime.lock.json",
+            repository_root=repository_root,
+        )
+    except LockError as problem:
         raise LicenseError("cannot read runtime.lock.json") from problem
     index = load_index(licenses_root)
     validate_index(
@@ -542,51 +549,60 @@ def generate(
     return shipped
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest="command", required=True)
-    command = commands.add_parser("generate", help="validate and assemble the files")
-    command.add_argument(
-        "--check", action="store_true", help="validate only; write nothing"
-    )
-    command.add_argument(
-        "--inventory", type=Path, help="runtime-component-inventory.tsv"
-    )
-    command.add_argument(
-        "--target",
-        choices=TARGETS,
-        default=DEFAULT_TARGET,
-        help="runtime target whose licenses to assemble",
-    )
-    command.add_argument(
-        "--output", type=Path, help="directory for Licenses/ and NOTICE.md"
-    )
-    command.add_argument(
-        "--strict",
-        action="store_true",
-        help="fail on components with status unverified",
-    )
-    arguments = parser.parse_args(argv)
-    if not arguments.check and arguments.output is None:
-        parser.error("generate needs --output unless --check is set")
+app = make_app(__doc__, no_args_is_help=True)
+
+
+@app.callback()
+def _callback() -> None:
+    """Validate the license index and assemble the license files."""
+
+
+@app.command("generate")
+def cmd_generate(
+    check: Annotated[
+        bool, typer.Option("--check", help="Validate only; write nothing.")
+    ] = False,
+    inventory: Annotated[
+        Path | None,
+        typer.Option("--inventory", help="runtime-component-inventory.tsv"),
+    ] = None,
+    target: Annotated[
+        Literal["rosetta-x86_64", "native-arm64"],
+        typer.Option("--target", help="Runtime target whose licenses to assemble."),
+    ] = DEFAULT_TARGET,
+    output: Annotated[
+        Path | None,
+        typer.Option("--output", help="Directory for Licenses/ and NOTICE.md."),
+    ] = None,
+    strict: Annotated[
+        bool,
+        typer.Option("--strict", help="Fail on components with status unverified."),
+    ] = False,
+) -> None:
+    """Validate and assemble the license files."""
+    if not check and output is None:
+        raise typer.BadParameter("generate needs --output unless --check is set")
     try:
         shipped = generate(
             REPOSITORY_ROOT,
-            None if arguments.check else arguments.output,
-            inventory=arguments.inventory,
-            target=arguments.target,
+            None if check else output,
+            inventory=inventory,
+            target=target,
         )
     except (LicenseError, OSError) as problem:
         for line in str(problem).splitlines():
             error(line)
-        return 1
+        raise typer.Exit(1) from problem
     unverified = [
         c["name"] for c in shipped["components"] if c["status"] == "unverified"
     ]
     if unverified:
         warning("unverified licenses: " + ", ".join(unverified))
-        if arguments.strict:
+        if strict:
             error("--strict: unverified licenses remain")
-            return 1
+            raise typer.Exit(1)
     success(f"{len(shipped['components'])} components checked")
-    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    return run_app(app, argv, prog_name="-m scripts release licenses")

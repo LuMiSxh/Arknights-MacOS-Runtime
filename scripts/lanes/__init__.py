@@ -40,13 +40,11 @@ class Target:
 
     def dxmt_compilers(self) -> dict[str, str]:
         """Return the Meson compiler names of the DXMT cross build."""
-
         return {"c": f"{self.pe_compiler}-gcc", "cpp": f"{self.pe_compiler}-g++"}
 
 
 def release_tag(version: str) -> str:
     """Return the git tag of a bare release version, such as `v0.9.0`."""
-
     return f"v{version}"
 
 
@@ -64,7 +62,6 @@ def source_archive_name(arch: str) -> str:
 
 def delta_archive_name(arch: str, source: str) -> str:
     """Return the name of the delta from the bare version `source` to this release."""
-
     return f"runtime-{arch}-from-{source}.delta{ARCHIVE_SUFFIX}"
 
 
@@ -74,7 +71,6 @@ def legacy_runtime_archive_stem(version: str, arch: str) -> str:
     Those releases published `<stem>.tar.gz` with a `.sha256` sidecar. Only the delta
     builder reads them, to fetch the previous release.
     """
-
     return f"Arknights-MacOS-Runtime-{release_tag(version)}-{arch}"
 
 

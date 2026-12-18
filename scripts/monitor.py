@@ -2,20 +2,21 @@
 
 """Verify pinned runtime sources and summarize changed repository heads."""
 
-import argparse
 import json
 import os
 import re
-import urllib.error
-import urllib.request
 from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 from urllib.parse import quote, urlparse
 
-from scripts.lib.console import error, success
+import typer
+
+from scripts.lib.console import error, make_app, run_app, success
+from scripts.lib.http import HttpError
+from scripts.lib.http import fetch as http_fetch
 from scripts.lock.model import LOCK_PATH, SourcePin, monitored_sources
 from scripts.lock.parse import load_lock
 
@@ -84,8 +85,8 @@ def _commit_id(value: object, repository: str) -> str:
 
 
 def _safe_error(caught: BaseException) -> str:
-    if isinstance(caught, urllib.error.HTTPError):
-        return f"HTTP {caught.code}"
+    if isinstance(caught, HttpError) and caught.status_code is not None:
+        return f"HTTP {caught.status_code}"
     match = re.search(r"\bHTTP ([1-5][0-9]{2})\b", str(caught))
     return f"HTTP {match.group(1)}" if match else type(caught).__name__
 
@@ -171,25 +172,29 @@ def report_markdown(report: MonitorReport) -> str:
 def fetch_json(url: str) -> object:
     headers = {
         "Accept": "application/vnd.github+json, application/json",
-        "User-Agent": "arknights-macos-runtime-monitor",
     }
     if urlparse(url).hostname == "api.github.com" and (
         token := os.getenv("GITHUB_TOKEN")
     ):
         headers["Authorization"] = f"Bearer {token}"
-    request = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(request, timeout=30) as response:
-        body = response.read(MAXIMUM_RESPONSE_BYTES + 1)
-    if len(body) > MAXIMUM_RESPONSE_BYTES:
-        raise ValueError("API response is too large")
-    return json.loads(body)
+    response = http_fetch(
+        url,
+        user_agent="arknights-macos-runtime-monitor",
+        timeout=30.0,
+        max_bytes=MAXIMUM_RESPONSE_BYTES,
+        headers=headers,
+    )
+    return json.loads(response.body)
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--summary", type=Path)
-    arguments = parser.parse_args(argv)
+app = make_app(__doc__)
+
+
+@app.command()
+def cmd_monitor(
+    output: Annotated[Path, typer.Option("--output")],
+    summary: Annotated[Path | None, typer.Option("--summary")] = None,
+) -> None:
     checked_at = (
         datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
     )
@@ -198,19 +203,22 @@ def main(argv: list[str] | None = None) -> int:
         fetch_json,
         checked_at=checked_at,
     )
-    arguments.output.parent.mkdir(parents=True, exist_ok=True)
-    arguments.output.write_text(
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(
         json.dumps(report_value(report), indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
-    summary = report_markdown(report)
-    if arguments.summary:
-        with arguments.summary.open("a", encoding="utf-8") as output:
-            output.write(summary)
+    rendered = report_markdown(report)
+    if summary:
+        with summary.open("a", encoding="utf-8") as handle:
+            handle.write(rendered)
     else:
-        print(summary, end="")
+        print(rendered, end="")
     if report.has_failures:
         error("one or more pinned runtime sources could not be verified")
-        return 1
+        raise typer.Exit(1)
     success("Verified pinned runtime sources")
-    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    return run_app(app, argv, prog_name="-m scripts monitor")

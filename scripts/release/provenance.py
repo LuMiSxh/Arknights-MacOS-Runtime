@@ -27,7 +27,6 @@ class ProvenanceInputError(ValueError):
 
 def runtime_lock_provenance(repository_root: Path, target: str) -> dict[str, Any]:
     """Return the `runtimeLock` entry that every release lane records."""
-
     lock_path = repository_root / LOCK_FILE_NAME
     if lock_path.is_symlink() or not lock_path.is_file():
         raise ProvenanceInputError(f"runtime lock is not a regular file: {lock_path}")
@@ -49,7 +48,6 @@ def runtime_lock_provenance(repository_root: Path, target: str) -> dict[str, Any
 
 def _lane_contents(document: dict[str, Any], target: str) -> dict[str, Any]:
     """Return the lane view that the release verifier and the client read."""
-
     lane = document["lanes"][target]
     return {
         "archiveSchemaVersion": ARCHIVE_SCHEMA_VERSION,
@@ -83,7 +81,6 @@ def validation_provenance(
     for a built lane, be release eligible. An external lane is never release eligible,
     because its Wine tree is built upstream.
     """
-
     if path.is_symlink() or not path.is_file():
         raise ProvenanceInputError(f"validation report is not a regular file: {path}")
     try:
@@ -117,7 +114,6 @@ def validation_provenance(
 
 def archive_record(path: Path) -> dict[str, Any]:
     """Return the name, SHA-256, and size of one release archive."""
-
     return {
         "name": path.name,
         "sha256": sha256(path),
@@ -143,7 +139,6 @@ def runtime_fragment(
     `wine` holds the lane-specific Wine data. The source kind comes from the target.
     Catalog URLs never appear in a fragment.
     """
-
     if COMMIT_PATTERN.fullmatch(source_commit) is None:
         raise ProvenanceInputError("release commit must be a full commit hash")
     return {
@@ -163,7 +158,6 @@ def runtime_fragment(
 
 def write_fragment(path: Path, fragment: dict[str, Any]) -> Path:
     """Write one fragment as sorted, indented JSON."""
-
     path.write_text(
         json.dumps(fragment, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )

@@ -118,7 +118,6 @@ class Interface:
 
     def staged_paths(self) -> tuple[str, ...]:
         """Return the files that the staged `Libraries/` tree must contain."""
-
         wine = (self.launcher.path, *self.executables, *self.required_files)
         dxmt = (
             f"{self.dxmt.directory}/{DXMT_ARCHITECTURE}/{name}"
@@ -184,7 +183,6 @@ class Lock:
 
     def lane(self, name: str | None = None) -> Lane:
         """Return one lane, or the default lane when `name` is None."""
-
         key = DEFAULT_LANE if name is None else name
         if key not in self.lanes:
             raise LockError(
@@ -195,7 +193,6 @@ class Lock:
 
 def monitored_sources(lock: Lock) -> tuple[SourcePin, ...]:
     """Return every source pin of the default lane, plus the shared nixpkgs pin."""
-
     lane = lock.lane()
     pins = [
         SourcePin(name, source.repository, source.commit)

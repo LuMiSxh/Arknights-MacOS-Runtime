@@ -113,7 +113,6 @@ def _license_slice(root: Path, target: str) -> dict[str, Any]:
 
 def lane_fingerprint_inputs(repository_root: Path, target: str) -> dict[str, Any]:
     """Return the canonical JSON-serializable structure hashed for `target`."""
-
     if target not in LANE_FILES:
         raise ValueError(f"unknown runtime target for fingerprint: {target}")
     lock_path = repository_root / "runtime.lock.json"
@@ -157,7 +156,6 @@ def lane_fingerprint_inputs(repository_root: Path, target: str) -> dict[str, Any
 
 def lane_fingerprint(repository_root: Path, target: str) -> str:
     """Return the SHA-256 hex digest of all repository inputs that affect `target`."""
-
     payload = json.dumps(
         lane_fingerprint_inputs(repository_root, target),
         sort_keys=True,

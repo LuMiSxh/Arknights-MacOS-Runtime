@@ -31,7 +31,6 @@ def write_inventory(
     The rows follow the lane's sources. A built lane also lists its MoltenVK base and the
     bundled Nix libraries. An external lane names the catalog artifact for Wine and FEX.
     """
-
     artifact = lane.artifact
     rows = [HEADER]
     for name, role in ROLES.items():

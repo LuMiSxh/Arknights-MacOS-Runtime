@@ -11,8 +11,9 @@ from unittest import mock
 from scripts.lock.model import ROOT, LockError
 from scripts.lock.parse import load_lock
 from scripts.lock.patches import export_wine_build_new
+from scripts.lock.serialize import serialize_lock
 from scripts.lock.sources import prepare
-from tests.lock_fixture import DEFAULT_LANE, patch_entry, synthetic_lock
+from scripts.tests.lock_fixture import DEFAULT_LANE, patch_entry, synthetic_lock
 
 
 def _digest(text: str) -> str:
@@ -166,6 +167,11 @@ class ExportTests(unittest.TestCase):
         committed = (ROOT / "wine-build-new" / "lock.json").read_text(encoding="utf-8")
 
         self.assertEqual(export_wine_build_new(load_lock()), committed)
+
+    def test_serialized_lock_matches_committed_runtime_lock_exactly(self) -> None:
+        committed = (ROOT / "runtime.lock.json").read_text(encoding="utf-8")
+
+        self.assertEqual(serialize_lock(load_lock()), committed)
 
 
 if __name__ == "__main__":

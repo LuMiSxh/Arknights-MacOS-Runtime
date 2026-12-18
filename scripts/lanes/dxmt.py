@@ -37,7 +37,6 @@ def meson_setup_command(
     reconfigure: bool = False,
 ) -> list[str]:
     """Return the Meson setup command. A later cross file overrides an earlier one."""
-
     command = ["meson", "setup"]
     if reconfigure:
         command.append("--reconfigure")
@@ -69,7 +68,6 @@ def reject_metal_above(disassembly: str, deployment: str, name: str) -> None:
     The Metal compiler defaults to the SDK. An SDK 27 default produces Metal 4.1 AIR,
     which macOS 26 and earlier cannot load.
     """
-
     triples = AIR_TRIPLE.findall(disassembly)
     if not triples:
         raise BuildError(f"{name} has no AIR target triple")
@@ -83,7 +81,6 @@ def reject_metal_above(disassembly: str, deployment: str, name: str) -> None:
 
 def verify_metal_libraries(builder: Builder, build: Path, deployment: str) -> None:
     """Disassemble every Metal library of the build and check its target."""
-
     libraries = sorted(build.rglob("*.metallib"))
     if not libraries:
         raise BuildError(f"the DXMT build has no Metal library under {build}")
@@ -105,7 +102,6 @@ def build_dxmt(
     deployment: str,
 ) -> Path:
     """Build and install DXMT under `root`. Return the install tree."""
-
     cross_file = source / target.dxmt_cross_file
     if not cross_file.is_file():
         raise BuildError(f"the DXMT source has no {target.dxmt_cross_file}")

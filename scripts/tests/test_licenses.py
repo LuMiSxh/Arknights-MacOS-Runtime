@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from scripts.lock.parse import load_lock
 from scripts.release.licenses import (
     ARCHIVE_LICENSES_DIRECTORY,
     ARCHIVE_NOTICE,
@@ -20,8 +21,8 @@ from scripts.release.licenses import (
     validate_index,
 )
 
-ROOT = Path(__file__).resolve().parents[1]
-LOCK = json.loads((ROOT / "runtime.lock.json").read_text(encoding="utf-8"))
+ROOT = Path(__file__).resolve().parents[2]
+LOCK = load_lock(ROOT / "runtime.lock.json", repository_root=ROOT)
 INVENTORY = (
     "component\trole\tsource\n"
     "WineCX/Wine\tWindows compatibility runtime\tlock\n"

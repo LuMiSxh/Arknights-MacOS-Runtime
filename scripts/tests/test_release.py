@@ -15,7 +15,7 @@ from scripts.release.verify import (
     normalize_version,
     verify_release,
 )
-from tests.lock_fixture import patch_entry, synthetic_lock
+from scripts.tests.lock_fixture import patch_entry, synthetic_lock
 
 
 class ReleaseVerificationTests(unittest.TestCase):
@@ -231,12 +231,11 @@ class ReleaseVerificationTests(unittest.TestCase):
             self._verify()
 
 
-WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/release.yml"
+WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/release.yml"
 
 
 def _job(workflow: str, name: str) -> str:
     """Return the text of one top-level job."""
-
     match = re.search(
         rf"\n    {re.escape(name)}:\n(.*?)(?=\n    \S|\Z)", workflow, re.DOTALL
     )

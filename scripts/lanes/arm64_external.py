@@ -12,7 +12,6 @@ import json
 import os
 import re
 import tarfile
-import urllib.request
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -22,6 +21,7 @@ from typing import Any
 from scripts.build_common import NATIVE_ARM64_TARGET
 from scripts.lib.artifact import ArtifactError, fetch_verified
 from scripts.lib.console import info, success, warning
+from scripts.lib.http import fetch as http_fetch
 from scripts.lock.model import Lane, LockError
 from scripts.lock.parse import load_lock
 
@@ -47,15 +47,13 @@ class FetchedArtifact:
 
 
 def _urlopen_bytes(url: str) -> bytes:
-    with urllib.request.urlopen(url, timeout=60) as response:
-        return response.read()
+    return http_fetch(url, timeout=60.0, redact_url=True).body
 
 
 def download_catalog(
     env_name: str, fetch: Callable[[str], bytes] | None = None
 ) -> dict[str, Any]:
     """Return the parsed catalog object named by one environment variable."""
-
     url = os.environ.get(env_name)
     if not url:
         raise FetchError(f"{env_name} is not set")
@@ -89,7 +87,6 @@ def _build_number(release: dict[str, Any]) -> int:
 
 def newest_release(releases: Sequence[dict[str, Any]]) -> dict[str, Any]:
     """Return the most recently published release; a later build number breaks a tie."""
-
     return max(
         releases, key=lambda release: (_published_at(release), _build_number(release))
     )
@@ -102,7 +99,6 @@ def select_release(releases: list[Any], release_id: str) -> dict[str, Any]:
     entry wins here and in the pin command, and the locked SHA-256 decides which bytes
     the build accepts.
     """
-
     matches = [
         entry
         for entry in releases
@@ -139,7 +135,6 @@ def fetch_selected_release(
     The catalog's own digest and size are advisory: this repository pins the archive it
     reviewed, so stale catalog metadata never decides what the build accepts.
     """
-
     catalog = download_catalog(env_name, fetch)
     release = select_release(catalog_releases(catalog), release_id)
     _require_arm64(release)
@@ -208,7 +203,6 @@ def fetch_target(
 
     Return the catalog id and the verified bytes. The build never writes the lock.
     """
-
     output.mkdir(parents=True, exist_ok=True)
     artifact = lane.artifact
     if artifact is None or artifact.catalog != "wine":
@@ -232,7 +226,6 @@ def fetch_target(
 
 def require_external_lock(target: str = NATIVE_ARM64_TARGET) -> Lane:
     """Load the lane for one target and require an external build with an artifact pin."""
-
     lane = load_lock().lane(target)
     if lane.build != "external" or lane.artifact is None:
         raise LockError(f"the {lane.name} target is not an external target")

@@ -26,7 +26,7 @@ import re
 import subprocess
 import tempfile
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -41,7 +41,7 @@ from scripts.lanes.arm64_external import (
 from scripts.lib.artifact import download_unverified, sha256
 from scripts.lib.console import warning
 from scripts.lib.github import Fetch, paged
-from scripts.lock.model import DEFAULT_LANE
+from scripts.lock.model import DEFAULT_LANE, Lock
 from scripts.pins import SHORT_LENGTH, PinError
 
 # `update` moves these by default. `wine-arm64` needs the secret catalog URL, so it
@@ -196,7 +196,6 @@ def resolve_wine_arm64(
     With `release_id`, that release is pinned instead of the newest one. The catalog
     URL is a secret, so `ARM64_RUNTIME_CATALOG_URL` must be set.
     """
-
     try:
         releases = catalog_releases(download_catalog(WINE_CATALOG_ENV, fetch_catalog))
         arm64 = [
@@ -255,28 +254,49 @@ RESOLVERS: dict[str, Callable[[Fetch], Any]] = {
 # --- Lock and pin values ----------------------------------------------------------
 
 
-def apply_state(lock: dict[str, Any], component: str, state: Any) -> None:
-    """Write a resolved state into the lock."""
-
-    lane = lock["lanes"][DEFAULT_LANE]
+def apply_state(lock: Lock, component: str, state: Any) -> Lock:
+    """Return a copy of `lock` with one resolved component state applied."""
+    lanes = dict(lock.lanes)
     if component == "wine-arm64":
-        lock["lanes"][NATIVE_ARM64_TARGET]["artifact"].update(
-            release=state.release, sha256=state.sha256
+        arm_lane = lock.lane(NATIVE_ARM64_TARGET)
+        if arm_lane.artifact is None:
+            raise PinError(f"{NATIVE_ARM64_TARGET} has no external artifact")
+        lanes[NATIVE_ARM64_TARGET] = replace(
+            arm_lane,
+            artifact=replace(
+                arm_lane.artifact, release=state.release, sha256=state.sha256
+            ),
         )
-    elif component == "dxmt":
-        for target_lane in lock["lanes"].values():
-            if "dxmt" in target_lane.get("sources", {}):
-                target_lane["sources"]["dxmt"].update(
-                    commit=state.commit, version=state.version
+        return replace(lock, lanes=lanes)
+    if component == "dxmt":
+        for name, target_lane in lock.lanes.items():
+            if "dxmt" in target_lane.sources:
+                sources = dict(target_lane.sources)
+                sources["dxmt"] = replace(
+                    sources["dxmt"], commit=state.commit, version=state.version
                 )
-    elif component == "wine":
-        lane["sources"]["wine"].update(commit=state.commit, version=state.version)
-    elif component == "base":
-        artifact = lane["base"]
-        artifact.update(url=state.url, sha256=state.sha256)
-        artifact["recipe"]["commit"] = state.recipe_commit
-    else:
-        lock["shared"]["nixpkgs"]["commit"] = state.commit
+                lanes[name] = replace(target_lane, sources=sources)
+        return replace(lock, lanes=lanes)
+    if component == "wine":
+        lane = lock.lane(DEFAULT_LANE)
+        sources = dict(lane.sources)
+        sources["wine"] = replace(
+            sources["wine"], commit=state.commit, version=state.version
+        )
+        lanes[DEFAULT_LANE] = replace(lane, sources=sources)
+        return replace(lock, lanes=lanes)
+    if component == "base":
+        lane = lock.lane(DEFAULT_LANE)
+        if lane.base is None:
+            raise PinError(f"{DEFAULT_LANE} has no base archive")
+        base = replace(
+            lane.base,
+            download=replace(lane.base.download, url=state.url, sha256=state.sha256),
+            recipe=replace(lane.base.recipe, commit=state.recipe_commit),
+        )
+        lanes[DEFAULT_LANE] = replace(lane, base=base)
+        return replace(lock, lanes=lanes)
+    return replace(lock, nixpkgs=replace(lock.nixpkgs, commit=state.commit))
 
 
 def run_process(command: list[str]) -> tuple[int, str]:
@@ -286,7 +306,7 @@ def run_process(command: list[str]) -> tuple[int, str]:
 
 def guard_patches(
     root: Path,
-    lock: dict[str, Any],
+    lock: Lock,
     component: str,
     commit: str,
     run: Runner = run_process,
@@ -296,13 +316,12 @@ def guard_patches(
     Return None when all patches apply, else the reason. Like `scripts.lock prepare`,
     each patch is checked and then applied, so later patches see earlier ones.
     """
-
-    lane = lock["lanes"][DEFAULT_LANE]
-    repository = lane["sources"][component]["repository"]
+    lane = lock.lane(DEFAULT_LANE)
+    repository = lane.sources[component].repository
     patches = [
         patch
-        for patch in lock["patches"]
-        if patch["component"] == component and DEFAULT_LANE in patch["files"]
+        for patch in lock.patches
+        if patch.component == component and DEFAULT_LANE in patch.files
     ]
     with tempfile.TemporaryDirectory(prefix=f"pins-{component}-") as directory:
         git = ["git", "-C", directory]
@@ -315,9 +334,9 @@ def guard_patches(
             if status != 0:
                 return f"cannot fetch {commit[:SHORT_LENGTH]}: {output}"
         for patch in patches:
-            path = str(root / patch["files"][DEFAULT_LANE]["path"])
+            path = str(root / patch.files[DEFAULT_LANE].path)
             for action in (["--check"], []):
                 status, output = run([*git, "apply", *action, path])
                 if status != 0:
-                    return f"patch {patch['id']} does not apply: {output}"
+                    return f"patch {patch.id} does not apply: {output}"
     return None

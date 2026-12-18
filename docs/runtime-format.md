@@ -160,7 +160,7 @@ the final `newPos` differs from `newSize`, or diff or extra bytes are left over.
 
 ## Test vector
 
-`tests/test_deltas.py` checks this vector, and the client should check it too. The old file is `ABCDEFGH`. The new file is `ABXDEFGH!`.
+`scripts/tests/test_deltas.py` checks this vector, and the client should check it too. The old file is `ABCDEFGH`. The new file is `ABXDEFGH!`.
 
 | File | Bytes (hex) |
 | --- | --- |

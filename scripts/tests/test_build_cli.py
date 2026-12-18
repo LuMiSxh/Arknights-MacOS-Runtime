@@ -7,7 +7,7 @@ from pathlib import Path
 
 from scripts.lanes.x86_64 import WINE_OVERLAY_ARTIFACTS
 
-REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 LOCK_PATH = REPOSITORY_ROOT / "runtime.lock.json"
 
 # Patch module directory -> every Wine output built from it.

@@ -145,7 +145,6 @@ def wine_configure_command(wine_source: Path, environment: dict[str, str]) -> li
     With a compiler launcher set, the PE compiles of Wine go through it too. Wine reads
     the `x86_64_CC` variable for its PE cross compiler.
     """
-
     command = [
         str(wine_source / "configure"),
         "--host=x86_64-apple-darwin24",
@@ -241,7 +240,6 @@ def build_dxmt_x86_64(
 
 def prepare_base(root: Path, *, clean_release: bool) -> Path:
     """Fetch the pinned base and lay out the candidate tree."""
-
     base_archive = fetch_base()
     (root / "base").mkdir(parents=True)
     (root / "candidate").mkdir(parents=True)
@@ -264,7 +262,6 @@ def configure_runtime(
     source_root: Path,
 ) -> tuple[str, list[Path], Path]:
     """Prepare the patched sources and build Wine."""
-
     nixpkgs, outputs = build_environment(builder, lock)
     prepare(source_root)
     wine_build = root / "wine-build"
@@ -274,7 +271,6 @@ def configure_runtime(
 
 def install_clean_wine(root: Path, candidate: Path, wine_install: Path) -> None:
     """Copy the clean Wine install and point every launcher at the loader."""
-
     (candidate / "Wine").mkdir(parents=True, exist_ok=True)
     for name in ("bin", "lib", "share"):
         shutil.copytree(wine_install / name, candidate / "Wine" / name, symlinks=True)
@@ -305,7 +301,6 @@ def install_runtime(
     clean_release: bool,
 ) -> None:
     """Install the built Wine tree and apply the patched files."""
-
     staging = root / "wine-staging"
     builder.run(
         "make",
@@ -324,7 +319,6 @@ def install_runtime(
 
 def source_entries(source_root: Path, inventory: Path) -> list[tuple[Path, str]]:
     """Return the corresponding-source members of the x86_64 lane."""
-
     return [
         (source_root / "wine", "wine"),
         (source_root / "dxmt", "dxmt"),
@@ -346,7 +340,6 @@ def build_runtime(
     A release build is clean and gated. A candidate overlays the patched Wine files on the
     pinned base.
     """
-
     lock = load_lock()
     lane = lock.lane(TARGET.name)
     root = BUILD_ROOT / TARGET.arch

@@ -14,7 +14,6 @@ Runner = Callable[[list[str]], str | None]
 
 def run_command(command: list[str]) -> str | None:
     """Return the stripped output of a command, or None if it fails."""
-
     try:
         result = subprocess.run(command, capture_output=True, text=True, check=True)
     except OSError, subprocess.CalledProcessError:
@@ -24,7 +23,6 @@ def run_command(command: list[str]) -> str | None:
 
 def collect_toolchain(run: Runner = run_command) -> dict[str, Any]:
     """Collect brew, Xcode, SDK, and macOS versions. Missing values read `unavailable`."""
-
     brew: dict[str, str] = dict.fromkeys(BREW_FORMULAE, UNAVAILABLE)
     listing = run(["brew", "list", "--versions", *BREW_FORMULAE])
     for line in (listing or "").splitlines():
