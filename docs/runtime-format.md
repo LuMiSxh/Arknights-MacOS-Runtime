@@ -19,8 +19,7 @@ Each release `v<to>` publishes these assets per architecture (`x86_64` or `arm64
 Each release also publishes `provenance.json`, `THIRD-PARTY-NOTICES.txt` and `SHA256SUMS`.
 `SHA256SUMS` lists every other asset as `<64 lowercase hex>  <asset name>\n`, sorted by name, so `shasum -a 256 -c SHA256SUMS` verifies a download.
 
-Releases before archive schema 3 use the older names `Arknights-MacOS-Runtime-v<version>-<arch>.tar.gz` with `.sha256` sidecars.
-Only the delta builder still reads them, as delta sources.
+The delta builder still reads older releases that use the names `Arknights-MacOS-Runtime-v<version>-<arch>.tar.gz` with `.sha256` sidecars.
 
 ## Runtime manifest (manifest schema 1)
 
@@ -55,7 +54,7 @@ The release tag and `name` give the download URL: `https://github.com/LuMiSxh/Ar
 
 - `version` is the bare version of the release. `arch` is `x86_64` or `arm64`.
 - `archive` and `deltas[]` give the asset name, the SHA-256 and the size in bytes. `deltas` is empty when the release has none.
-- `interface` has the same shape as the lane `interface` in `runtime.lock.json`. Its paths are relative to the installed root.
+- `interface` has the same shape as the lane `interface` in `runtime.lock.json`. Its paths are relative to the installed root. `interface.features` holds `hardwareCursor`, `metalFXSpatialUpscaling`, and `nativeFullscreenSpace`. The client reads the embedded `RUNTIME.json` `features` and treats a missing feature as `false`.
 - `components` maps `wine` and `dxmt` to their version strings. It has no `moltenvk`, because the lock does not record a MoltenVK version.
 - `provenance` has flat string keys. `external*` keys exist only for the `arm64` lane.
   The `x86_64` lane adds `moltenvk*`, `nixpkgs*`, `baseRecipe*`, `baseArchiveUrl` and `baseArchiveSha256`.
