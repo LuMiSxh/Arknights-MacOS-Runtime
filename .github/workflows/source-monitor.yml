@@ -17,14 +17,14 @@ env:
 
 jobs:
     monitor:
-        runs-on: ubuntu-24.04
+        runs-on: ubuntu-26.04
         timeout-minutes: 10
         steps:
             - name: Check out source
               uses: actions/checkout@v7.0.1
 
             - name: Install uv
-              uses: astral-sh/setup-uv@v10.0.1
+              uses: astral-sh/setup-uv@v10.4.2
 
             - name: Check pinned sources
               env:
@@ -36,7 +36,7 @@ jobs:
 
             - name: Upload source report
               if: ${{ always() }}
-              uses: actions/upload-artifact@v7.0.1
+              uses: actions/upload-artifact@v7.0.2
               with:
                   name: runtime-source-monitor-${{ github.run_id }}
                   path: .build/reports/source-monitor.json
