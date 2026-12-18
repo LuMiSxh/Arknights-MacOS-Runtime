@@ -83,7 +83,7 @@ The release notes and `provenance.json` credit `https://github.com/riverfog7/win
 The `deltas` job writes delta archives for the `release` channel. A delta turns an installed runtime of an earlier release into the new one.
 
 1. The job takes the three newest published releases before the new one. Drafts and prereleases never serve as sources.
-2. It downloads each source runtime archive and checks it against `SHA256SUMS`. Releases before archive schema 3 use the old asset names and a `.sha256` file; the job falls back to those.
+2. It downloads each source runtime archive (`runtime-<arch>.tar.xz`) and checks it against `SHA256SUMS`.
 3. It applies each delta again and compares the result with the new runtime tree. A delta that does not match is removed.
 4. A failed source logs a warning and is skipped. The release still publishes its full archives.
 5. The same job then writes `runtime-<arch>.json` for each lane, with the deltas that exist, and `SHA256SUMS`. The `publish` job needs this job to succeed.

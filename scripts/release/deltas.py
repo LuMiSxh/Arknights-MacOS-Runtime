@@ -30,10 +30,8 @@ import typer
 
 from scripts.lanes import (
     ARCHIVE_SUFFIX,
-    LEGACY_ARCHIVE_SUFFIX,
     RUNTIME_ROOT,
     delta_archive_name,
-    legacy_runtime_archive_stem,
     release_tag,
     runtime_archive_name,
 )
@@ -41,7 +39,6 @@ from scripts.lib.artifact import (
     CHECKSUMS_NAME,
     ArtifactError,
     sha256,
-    verify_checksum,
     verify_listed,
     write_archive,
 )
@@ -56,9 +53,6 @@ PATCH_HEADER_SIZE = 24
 PATCH_WORKERS = 4
 DELTA_ROOT = "Delta"
 DATA_DIRECTORY = "data"
-LEGACY_ROOT = "Libraries"
-LEGACY_WINE = "Wine"
-LEGACY_NOTICES = ("Licenses", "NOTICE.md")
 
 
 class DeltaError(ValueError):
@@ -125,31 +119,13 @@ def list_releases() -> list[dict[str, Any]]:
 
 
 def download_runtime_archive(version: str, arch: str, directory: Path) -> Path:
-    """Download the runtime archive of a release and verify it against its checksum.
-
-    The delta sources are the three newest releases, so they reach back across the asset
-    rename. A release since archive schema 3 publishes `runtime-<arch>.tar.xz` and one
-    `SHA256SUMS`. Older releases publish `Arknights-MacOS-Runtime-v<version>-<arch>.tar.gz`
-    with a `.sha256` sidecar. Try the current names first, then fall back to the old ones.
-    """
+    """Download the runtime archive of a release and verify it against `SHA256SUMS`."""
     directory.mkdir(parents=True)
     tag = release_tag(version)
     archive = directory / runtime_archive_name(arch)
-    try:
-        _download_assets(tag, directory, archive.name, CHECKSUMS_NAME)
-    except DeltaError:
-        info(f"{tag} has no {archive.name}; trying the legacy asset names")
-    else:
-        verify_listed(archive, directory / CHECKSUMS_NAME)
-        return archive
-    stem = legacy_runtime_archive_stem(version, arch)
-    _download_assets(tag, directory, f"{stem}.tar.*")
-    for suffix in (ARCHIVE_SUFFIX, LEGACY_ARCHIVE_SUFFIX):
-        legacy = directory / f"{stem}{suffix}"
-        if legacy.is_file():
-            verify_checksum(legacy, legacy.with_name(f"{legacy.name}.sha256"))
-            return legacy
-    raise DeltaError(f"release {tag} has no {arch} runtime archive")
+    _download_assets(tag, directory, archive.name, CHECKSUMS_NAME)
+    verify_listed(archive, directory / CHECKSUMS_NAME)
+    return archive
 
 
 def _download_assets(tag: str, directory: Path, *patterns: str) -> None:
@@ -181,39 +157,13 @@ def _extract_safely(tar: tarfile.TarFile, destination: Path) -> None:
     tar.extractall(destination, members=members, filter="data")
 
 
-def _flatten_legacy(destination: Path) -> None:
-    """Move a legacy `Libraries/` tree to the installed root, as the client does."""
-    libraries = destination / LEGACY_ROOT
-    root = destination / RUNTIME_ROOT
-    root.mkdir()
-    for child in sorted(libraries.iterdir()):
-        if child.name == LEGACY_WINE:
-            for grandchild in sorted(child.iterdir()):
-                grandchild.rename(root / grandchild.name)
-        else:
-            child.rename(root / child.name)
-    for name in LEGACY_NOTICES:
-        if (destination / name).exists():
-            (destination / name).rename(root / name)
-
-
 def extract_install_root(archive: Path, destination: Path) -> Path:
-    """Extract a runtime archive and return the installed root inside `destination`.
-
-    A schema 3 archive holds `Runtime/`. A legacy archive holds `Libraries/`, `Licenses/`,
-    and `NOTICE.md`, and its Wine tree moves to the root.
-    """
-    if archive.name.endswith(ARCHIVE_SUFFIX):
-        mode = "r:xz"
-    elif archive.name.endswith(LEGACY_ARCHIVE_SUFFIX):
-        mode = "r:gz"
-    else:
+    """Extract a schema 3 runtime archive and return its `Runtime/` root."""
+    if not archive.name.endswith(ARCHIVE_SUFFIX):
         raise DeltaError(f"not a runtime archive: {archive.name}")
     destination.mkdir(parents=True)
-    with tarfile.open(archive, mode) as tar:
+    with tarfile.open(archive, "r:xz") as tar:
         _extract_safely(tar, destination)
-    if (destination / LEGACY_ROOT).is_dir():
-        _flatten_legacy(destination)
     root = destination / RUNTIME_ROOT
     if not root.is_dir():
         raise DeltaError(f"{archive.name} has no {RUNTIME_ROOT}/ root")

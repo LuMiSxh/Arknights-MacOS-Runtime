@@ -36,37 +36,6 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def read_checksum(checksum: Path, artifact_name: str) -> str:
-    """Return the SHA-256 that a `.sha256` file records for `artifact_name`."""
-    lines = [
-        line.strip()
-        for line in checksum.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
-    if len(lines) != 1:
-        raise ArtifactError(f"{checksum.name} must contain one record")
-    fields = lines[0].split(maxsplit=1)
-    if len(fields) != 2 or SHA256_PATTERN.fullmatch(fields[0]) is None:
-        raise ArtifactError(f"{checksum.name} has invalid syntax")
-    named = fields[1].removeprefix("*")
-    if named != artifact_name:
-        raise ArtifactError(
-            f"{checksum.name} names {named!r}, expected {artifact_name!r}"
-        )
-    return fields[0]
-
-
-def verify_checksum(artifact: Path, checksum: Path) -> str:
-    """Return the SHA-256 of `artifact` after it matches a legacy `.sha256` sidecar."""
-    expected = read_checksum(checksum, artifact.name)
-    actual = sha256(artifact)
-    if actual != expected:
-        raise ArtifactError(
-            f"{artifact.name} SHA-256 does not match its checksum: {actual} != {expected}"
-        )
-    return actual
-
-
 def write_checksums(directory: Path, *, exclude: Collection[str] = ()) -> Path:
     """Write `SHA256SUMS` for every file in `directory` except the excluded names.
 
