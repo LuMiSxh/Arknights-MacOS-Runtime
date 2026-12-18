@@ -483,10 +483,23 @@ def cmd_deltas(
         Path,
         typer.Option(
             "--dist",
-            help="Combined release directory; the delta archives are written here.",
+            help="Release or lane directory; the delta archives are written here.",
         ),
     ],
+    arch: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--arch",
+            help="Architecture to generate deltas for (repeatable; defaults to all).",
+        ),
+    ] = None,
 ) -> None:
+    architectures = tuple(arch) if arch else ARCHITECTURES
+    unknown = [name for name in architectures if name not in ARCHITECTURES]
+    if unknown:
+        raise typer.BadParameter(
+            f"unknown architecture(s): {', '.join(unknown)}", param_hint="--arch"
+        )
     try:
         sources = select_sources(list_releases(), version)
     except (DeltaError, OSError, ValueError) as problem:
@@ -495,17 +508,17 @@ def cmd_deltas(
     if not sources:
         info("no published release to build deltas from")
         return
-    for arch in ARCHITECTURES:
-        archive = dist / runtime_archive_name(arch)
+    for current_arch in architectures:
+        archive = dist / runtime_archive_name(current_arch)
         if not archive.is_file():
-            warning(f"deltas skipped for {arch}: {archive.name} is missing")
+            warning(f"deltas skipped for {current_arch}: {archive.name} is missing")
             continue
         with tempfile.TemporaryDirectory() as scratch:
             target_root = extract_install_root(archive, Path(scratch) / "target")
             for source in sources:
                 try:
                     delta = _write_checked_delta(
-                        version, source, arch, dist, target_root
+                        version, source, current_arch, dist, target_root
                     )
                 except (
                     DeltaError,
@@ -516,7 +529,7 @@ def cmd_deltas(
                     BrokenProcessPool,
                     MemoryError,
                 ) as problem:
-                    warning(f"skipping {arch} delta from v{source}: {problem}")
+                    warning(f"skipping {current_arch} delta from v{source}: {problem}")
                 else:
                     info(f"wrote {delta.name}")
 

@@ -18,14 +18,21 @@ env:
 
 jobs:
     repository:
+        name: Repository checks
         runs-on: ubuntu-26.04
         timeout-minutes: 10
         steps:
             - name: Check out source
               uses: actions/checkout@v7.0.1
+              with:
+                  persist-credentials: false
 
             - name: Install uv
               uses: astral-sh/setup-uv@v10.4.2
+              with:
+                  enable-cache: true
+                  prune-cache: true
+                  cache-dependency-glob: uv.lock
 
             - name: Install just
               uses: extractions/setup-just@v4.0.0
@@ -33,28 +40,42 @@ jobs:
             - name: Run repository checks
               run: just check
 
-    patches:
+    patches-x86_64:
+        name: x86_64 patches
         runs-on: ubuntu-26.04
         timeout-minutes: 20
         steps:
             - name: Check out source
               uses: actions/checkout@v7.0.1
+              with:
+                  persist-credentials: false
 
             - name: Install uv
               uses: astral-sh/setup-uv@v10.4.2
+              with:
+                  enable-cache: true
+                  prune-cache: true
+                  cache-dependency-glob: uv.lock
 
             - name: Apply patches
               run: uv run --locked --no-dev -m scripts lock prepare
 
     patches-arm64-dxmt:
+        name: ARM64 DXMT patches
         runs-on: ubuntu-26.04
         timeout-minutes: 20
         steps:
             - name: Check out source
               uses: actions/checkout@v7.0.1
+              with:
+                  persist-credentials: false
 
             - name: Install uv
               uses: astral-sh/setup-uv@v10.4.2
+              with:
+                  enable-cache: true
+                  prune-cache: true
+                  cache-dependency-glob: uv.lock
 
             - name: Apply native-arm64 DXMT patches
               run: uv run --locked --no-dev -m scripts lock prepare --target native-arm64 --component dxmt

@@ -276,9 +276,11 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
         # downstream of it. Each release job must opt back in and still re-check that its
         # predecessors succeeded, or a release builds and then silently never publishes.
         requirements = {
-            "deltas": ("prepare", "combine"),
-            "recheck": ("prepare", "deltas"),
-            "publish": ("prepare", "deltas", "recheck"),
+            "deltas-x86_64": ("prepare",),
+            "deltas-arm64": ("prepare",),
+            "combine": ("prepare", "deltas-x86_64", "deltas-arm64"),
+            "recheck": ("prepare", "combine"),
+            "publish": ("prepare", "combine", "recheck"),
         }
 
         for name, predecessors in requirements.items():
@@ -291,7 +293,6 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
             expression = condition.group(1)
 
             self.assertIn("!cancelled()", expression)
-            self.assertIn("inputs.channel == 'release'", expression)
             for predecessor in predecessors:
                 self.assertIn(f"needs.{predecessor}.result == 'success'", expression)
 

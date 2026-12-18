@@ -6,7 +6,9 @@ import hashlib
 import lzma
 import os
 import re
+import shutil
 import stat
+import subprocess
 import tarfile
 from collections.abc import Callable, Collection, Iterator, Sequence
 from pathlib import Path, PurePosixPath
@@ -136,6 +138,24 @@ def _info(
     return info
 
 
+def _write_tar_entries(tar: tarfile.TarFile, members: dict[str, Path | None]) -> None:
+    hard_links: set[tuple[int, int]] = set()
+    for name in sorted(members):
+        source = members[name]
+        info = _info(name, source, hard_links)
+        if source is not None and info.isreg():
+            with source.open("rb") as content:
+                tar.addfile(info, content)
+        else:
+            tar.addfile(info)
+
+
+def _xz_preset_flag() -> str:
+    level = ARCHIVE_PRESET & ~lzma.PRESET_EXTREME
+    extreme = "e" if ARCHIVE_PRESET & lzma.PRESET_EXTREME else ""
+    return f"-{level}{extreme}"
+
+
 def write_archive(
     directory: Path, tar_name: str, entries: Sequence[tuple[Path, str]]
 ) -> Path:
@@ -148,16 +168,45 @@ def write_archive(
     """
     members = _members(entries)
     path = directory / tar_name
-    hard_links: set[tuple[int, int]] = set()
-    with tarfile.open(path, "w:xz", preset=ARCHIVE_PRESET) as tar:
-        for name in sorted(members):
-            source = members[name]
-            info = _info(name, source, hard_links)
-            if source is not None and info.isreg():
-                with source.open("rb") as content:
-                    tar.addfile(info, content)
-            else:
-                tar.addfile(info)
+    xz = shutil.which("xz")
+    if xz is None:
+        with tarfile.open(path, "w:xz", preset=ARCHIVE_PRESET) as tar:
+            _write_tar_entries(tar, members)
+        return path
+    with path.open("wb") as destination:
+        compressor = subprocess.Popen(
+            [
+                xz,
+                "-T0",
+                _xz_preset_flag(),
+                "--check=crc64",
+                "--memlimit-compress=70%",
+                "-c",
+            ],
+            stdin=subprocess.PIPE,
+            stdout=destination,
+            stderr=subprocess.PIPE,
+        )
+        assert compressor.stdin is not None
+        try:
+            with tarfile.open(fileobj=compressor.stdin, mode="w|") as tar:
+                _write_tar_entries(tar, members)
+        except BaseException:
+            compressor.stdin.close()
+            compressor.wait()
+            path.unlink(missing_ok=True)
+            raise
+        compressor.stdin.close()
+        stderr = (
+            compressor.stderr.read().decode("utf-8", errors="replace")
+            if compressor.stderr
+            else ""
+        )
+        if compressor.wait() != 0:
+            path.unlink(missing_ok=True)
+            raise ArtifactError(
+                f"xz compression failed for {tar_name}: {stderr.strip()}"
+            )
     return path
 
 
