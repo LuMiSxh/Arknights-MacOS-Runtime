@@ -37,18 +37,22 @@ The `native-arm64` lane repacks an external archive and replaces its Direct3D 10
 The direct Nix inputs are FreeType, GnuTLS, libpng, zlib, Brotli, bzip2, Nettle, libtasn1, libidn2, p11-kit, libunistring, GMP, and Vulkan-Headers. The build follows Mach-O references and records transitive libraries in the generated inventory.
 
 > [!WARNING]
-> The release does not yet offer the corresponding source of the Nix libraries.
-> The `native-arm64` release does not yet offer the complete corresponding source of Wine and DXMT. Its source archive contains only the patches of this project, `runtime.lock.json`, and `docs/arm/README.md`. The external build applies further patches that the release does not contain.
-> The `native-arm64` release does not yet offer the complete corresponding source of FFmpeg, GStreamer, x264, x265, or the other GPL and LGPL components of the external build. It also does not offer their build recipes and patches, or a written offer for them.
+> The release does not contain the source of the Nix libraries.
+> The `native-arm64` release does not contain the complete corresponding source of Wine and DXMT. Its source archive contains only the patches of this project, `runtime.lock.json`, and `docs/arm/README.md`. The external build applies further patches that the release does not contain.
+> The `native-arm64` release does not contain the complete corresponding source of FFmpeg, GStreamer, x264, x265, or the other GPL and LGPL components of the external build. It also does not contain their build recipes and patches.
 > The copyright and license inventory of the `native-arm64` components is not complete for code that is linked into another binary, such as the Rust crates of librsvg and the third-party code of FEX.
 
 The Hardware Cursor patch filters one cursor asset basename during file-name resolution. It does not contain, redistribute, or modify game assets.
+
+## Written offer
+
+Some components in the runtime archive use the GNU GPL or the GNU LGPL. Anyone can ask for the complete corresponding source of these components. This offer is valid for three years after you download the archive. To ask, open a [Source code request](https://github.com/LuMiSxh/Arknights-MacOS-Client/issues/new?template=source-request.yml). Name the release, the archive, and the component. The `NOTICE.md` file of each archive contains this offer.
 
 ## External build components of `native-arm64`
 
 The external build takes these components from MacPorts and from its own build recipes. The versions come from `share/wine-build/runtime-libraries.txt` in the archive. The licenses come from the upstream license files and the build recipes. This project did not compare them with the binaries, except for the FFmpeg license string and configure flags.
 
-The source links name the upstream versions. They do not include the patches and build recipes of the external build.
+The source links name the upstream versions. They do not include the patches and build recipes of the external build. The release records of [wine-build-new](https://github.com/riverfog7/wine-build-new) name the version and checksum of this archive, but not the commit that built it.
 
 The **Obligation** column has these values:
 
@@ -57,6 +61,8 @@ The **Obligation** column has these values:
 - **Notice**: include the license text and the copyright notices.
 
 FFmpeg is configured with `--enable-gpl` and without `--enable-nonfree`. Its libraries report GPL version 2 or later. GStreamer is built with the GPL plugins and declares `GPL-2.0-or-later`.
+
+DXVK uses the Zlib License upstream. The external build applies a compatibility patch from [WoWSilicon](https://github.com/WoWSilicon/WoWSilicon) (tag `Preview3.3.0`), which is GPL-3.0, so the patched DXVK is under GPL-3.0.
 
 | Component and version | Source | License | Obligation |
 | --- | --- | --- | --- |
@@ -140,7 +146,7 @@ FFmpeg is configured with `--enable-gpl` and without `--enable-nonfree`. Its lib
 | Vulkan-Loader 1.4.363.0 | [source](https://github.com/KhronosGroup/Vulkan-Loader/tree/vulkan-sdk-1.4.363.0) | `Apache-2.0` | Notice |
 | SPIRV-Tools 1.4.363.0 | [source](https://github.com/KhronosGroup/SPIRV-Tools/tree/vulkan-sdk-1.4.363.0) | `Apache-2.0` | Notice |
 | Mesa (KosmicKrisp and Zink) 26.3.0-devel | [source](https://gitlab.freedesktop.org/mesa/mesa) | `MIT AND Apache-2.0 AND BSL-1.0 AND SGI-B-2.0` (unverified) | Notice |
-| DXVK (d3d8 and d3d9) 3.2 | [source](https://github.com/doitsujin/dxvk/tree/v3.2) | `Zlib AND GPL-3.0-only` (unverified) | Source |
+| DXVK (d3d8 and d3d9) 3.2 | [source](https://github.com/doitsujin/dxvk/tree/v3.2) | `Zlib AND GPL-3.0-only` | Source |
 | DXVK vendored dxbc-spirv and libdisplay-info 3.2 | [source](https://github.com/doitsujin/dxvk/tree/v3.2/subprojects) | `MIT` | Notice |
 | DXMT NVAPI and NVNGX modules (external build) 0.1-f0f9000 | [source](https://github.com/3Shain/dxmt/tree/f0f9000034f5c67d20798784df0cf53d9db6976d) | `LGPL-2.1-or-later AND MIT` (unverified) | Library source |
 | llvm-mingw runtime in the Windows modules 20260616 | [source](https://github.com/mstorsjo/llvm-mingw/releases/tag/20260616) | `Apache-2.0 WITH LLVM-exception AND ZPL-2.1 AND MIT` (unverified) | Notice |

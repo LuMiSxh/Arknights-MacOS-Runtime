@@ -1950,9 +1950,9 @@
                 "runtime/GPL-3.0.txt",
                 "upstream/dxvk-d3d8-and-d3d9-3.2/LICENSE"
             ],
-            "status": "unverified",
+            "status": "verified",
             "basis": "upstream-declared",
-            "note": "The upstream license is Zlib. The build recipe declares \"zlib GPL-3\" and applies a community compatibility patch and local patches. The origin of the GPL-3.0 declaration is not verified.",
+            "note": "The upstream license is Zlib. The build applies local patches and a compatibility patch from https://github.com/WoWSilicon/WoWSilicon (tag Preview3.3.0), which is GPL-3.0.",
             "targets": [
                 "native-arm64"
             ]

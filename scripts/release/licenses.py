@@ -475,8 +475,8 @@ def render_notice(index: dict[str, Any], licenses_root: Path) -> str:
         sources.append(
             "- All other components of the external build, such as FFmpeg, GStreamer, "
             "x264, and x265: The release does not contain their complete corresponding "
-            "source, and an offer of it is not yet in place. The source URLs in the index "
-            "name the upstream versions, not the patches and build recipes of the external build."
+            "source. The source URLs in the index name the upstream versions, not the "
+            "patches and build recipes of the external build."
         )
         sources.append(
             f"- The `{ARCHIVE_LICENSES_DIRECTORY}/external/` directory of the runtime "
@@ -488,16 +488,25 @@ def render_notice(index: dict[str, Any], licenses_root: Path) -> str:
             "The upstream commit in the table identifies the source."
         )
     if any("nixPackages" in item for item in components):
-        sources.extend(
-            [
-                (
-                    f"- Nix libraries: The release does not contain their source. "
-                    f"The nixpkgs revision `{index['nixpkgs']['commit']}` identifies the exact packages."
-                ),
-                "  An offer of the corresponding source for these libraries is not yet in place.",
-            ]
+        sources.append(
+            f"- Nix libraries: The release does not contain their source. "
+            f"The nixpkgs revision `{index['nixpkgs']['commit']}` identifies the exact packages."
         )
-    lines += ["", "## Source code", "", *sources, ""]
+    lines += ["", "## Source code", "", *sources]
+    lines += [
+        "",
+        "## Written offer",
+        "",
+        (
+            "Some components in this archive use the GNU GPL or the GNU LGPL. "
+            "Anyone can ask for the complete corresponding source of these components. "
+            "This offer is valid for three years after you download the archive. "
+            "To ask, open a [Source code request]"
+            "(https://github.com/LuMiSxh/Arknights-MacOS-Client/issues/new?template=source-request.yml). "
+            "Name the release, the archive, and the component."
+        ),
+        "",
+    ]
     return "\n".join(lines)
 
 
