@@ -81,7 +81,7 @@ LICENSE_TEXTS: dict[str, tuple[str, ...]] = {
         "upstream/zvbi-0.2.35/COPYING.LIB",
     ),
     "MPL-1.1": ("upstream/cairo-1.18.4/COPYING-MPL-1.1",),
-    "MPL-2.0": ("upstream/graphite2-1.3.15/LICENSE",),
+    "MPL-2.0": ("runtime/MPL-2.0.txt",),
     "AFL-2.1": ("upstream/d-bus-1.16.2/AFL-2.1.txt",),
     "ISC": (
         "upstream/libass-0.17.5/COPYING",
@@ -103,6 +103,7 @@ LICENSE_TEXTS: dict[str, tuple[str, ...]] = {
     "PCRE2-exception": ("upstream/pcre2-10.48/LICENCE.md",),
     "Libtool-exception": ("upstream/gnu-libltdl-2.6.2/libltdl-COPYING.LIB",),
     "LicenseRef-Public-Domain": ("upstream/libmodplug-0.8.9.0/COPYING",),
+    "LicenseRef-MIT-SIPB": ("upstream/e2fsprogs-libcom-err-1.47.4/LICENSE-MIT-SIPB",),
 }
 # The LGPL-3.0 text refers to the GPL-3.0 text.
 COMPANION_LICENSES = {
@@ -371,6 +372,24 @@ def parse_inventory(text: str) -> list[dict[str, str]]:
     return libraries
 
 
+def target_index(index: dict[str, Any], target: str) -> dict[str, Any]:
+    """Return the index that the archive of `target` ships, before Nix resolution."""
+    shipped = {
+        **index,
+        "components": [
+            component
+            for component in index.get("components", [])
+            if target in component.get("targets", [target])
+        ],
+    }
+    if "textOrigins" in index:
+        needed = set(needed_files(shipped))
+        shipped["textOrigins"] = {
+            key: value for key, value in index["textOrigins"].items() if key in needed
+        }
+    return shipped
+
+
 def resolve_shipped(
     index: dict[str, Any],
     libraries: list[dict[str, str]],
@@ -379,11 +398,7 @@ def resolve_shipped(
     """Return the index of the shipped components with the realised Nix versions."""
     if target not in TARGETS:
         raise LicenseError(f"unknown target: {target}")
-    shipping = [
-        component
-        for component in index["components"]
-        if target in component.get("targets", [target])
-    ]
+    shipping = target_index(index, target)["components"]
     by_package = {
         package: component
         for component in shipping
@@ -517,7 +532,7 @@ def needed_files(shipped: dict[str, Any]) -> list[str]:
             relative
             for item in shipped["components"]
             for relative in (
-                *item["files"],
+                *item.get("files", []),
                 *([item["notice"]] if "notice" in item else []),
             )
         }
@@ -559,37 +574,24 @@ def generate(
         nix_packages=direct_nix_packages(repository_root / BUILD_SCRIPT),
         target=target,
     )
-    shipped = {
-        **index,
-        "components": [
-            component
-            for component in index["components"]
-            if target in component.get("targets", [target])
-        ],
-    }
+    shipped = index
     if inventory is not None:
         try:
             text = inventory.read_text(encoding="utf-8")
         except OSError as problem:
             raise LicenseError(f"cannot read inventory: {inventory}") from problem
         shipped = resolve_shipped(index, parse_inventory(text), target=target)
+    shipped = target_index(shipped, target)
     if output is None:
         return shipped
 
     destination = output / ARCHIVE_LICENSES_DIRECTORY
     if destination.exists() or (output / ARCHIVE_NOTICE).exists():
         raise LicenseError(f"output already exists below {output}")
-    needed = set(needed_files(shipped))
-    for relative in sorted(needed):
+    for relative in needed_files(shipped):
         target = destination / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(licenses_root / relative, target)
-    shipped = {
-        **shipped,
-        "textOrigins": {
-            key: value for key, value in shipped["textOrigins"].items() if key in needed
-        },
-    }
     (destination / INDEX_NAME).write_text(
         json.dumps(shipped, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )

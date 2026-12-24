@@ -14,6 +14,7 @@
         "runtime/CC0-1.0.txt": "https://github.com/spdx/license-list-data/blob/v3.29.0/text/CC0-1.0.txt",
         "runtime/BSD-2-Clause.txt": "https://github.com/spdx/license-list-data/blob/v3.27.0/text/BSD-2-Clause.txt",
         "runtime/IJG.txt": "https://github.com/spdx/license-list-data/blob/v3.27.0/text/IJG.txt",
+        "runtime/MPL-2.0.txt": "https://www.mozilla.org/media/MPL/2.0/index.txt",
         "runtime/libtiff.txt": "https://github.com/spdx/license-list-data/blob/v3.27.0/text/libtiff.txt",
         "runtime/NCSA.txt": "https://github.com/spdx/license-list-data/blob/v3.27.0/text/NCSA.txt",
         "runtime/OLDAP-2.8.txt": "https://github.com/spdx/license-list-data/blob/v3.27.0/text/OLDAP-2.8.txt",
@@ -129,7 +130,8 @@
         "upstream/gnu-libltdl-2.6.2/libltdl-COPYING.LIB": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/libtool/COPYING.LIB",
         "upstream/unixodbc-2.3.14/COPYING": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/doc/unixODBC/COPYING",
         "upstream/mit-kerberos-1.22.2/NOTICE": "https://distfiles.macports.org/kerberos5/krb5-1.22.2.tar.gz#NOTICE",
-        "upstream/e2fsprogs-libcom-err-1.47.4/NOTICE": "https://distfiles.macports.org/e2fsprogs/e2fsprogs-1.47.4.tar.gz#NOTICE",
+        "upstream/e2fsprogs-libcom-err-1.47.4/LICENSE-MIT-SIPB": "https://distfiles.macports.org/e2fsprogs/e2fsprogs-1.47.4.tar.gz#lib/et file headers",
+        "upstream/e2fsprogs-libcom-err-1.47.4/LICENSE-com_right": "https://distfiles.macports.org/e2fsprogs/e2fsprogs-1.47.4.tar.gz#lib/et/com_right.c file header",
         "upstream/openssl-libcrypto-3.6.5/LICENSE.txt": "https://raw.githubusercontent.com/openssl/openssl/openssl-3.6.5/LICENSE.txt",
         "upstream/libx11-1.8.12/COPYING": "https://distfiles.macports.org/xorg-libX11/libX11-1.8.12.tar.xz#COPYING",
         "upstream/libxau-1.0.12/COPYING": "https://distfiles.macports.org/xorg-libXau/libXau-1.0.12.tar.xz#COPYING",
@@ -1248,6 +1250,7 @@
             "files": [
                 "runtime/LGPL-2.1.txt",
                 "runtime/GPL-2.0.txt",
+                "runtime/MPL-2.0.txt",
                 "upstream/graphite2-1.3.15/COPYING",
                 "upstream/graphite2-1.3.15/LICENSE"
             ],
@@ -1801,11 +1804,12 @@
         {
             "name": "e2fsprogs libcom_err",
             "version": "1.47.4",
-            "spdx": "MIT",
+            "spdx": "LicenseRef-MIT-SIPB AND BSD-3-Clause",
             "source": "https://github.com/tytso/e2fsprogs/tree/v1.47.4",
             "files": [
-                "runtime/MIT.txt",
-                "upstream/e2fsprogs-libcom-err-1.47.4/NOTICE"
+                "runtime/BSD-3-Clause.txt",
+                "upstream/e2fsprogs-libcom-err-1.47.4/LICENSE-MIT-SIPB",
+                "upstream/e2fsprogs-libcom-err-1.47.4/LICENSE-com_right"
             ],
             "status": "verified",
             "basis": "upstream-declared",

@@ -137,7 +137,7 @@ DXVK uses the Zlib License upstream. The external build applies a compatibility 
 | GNU libltdl 2.6.2 | [source](https://www.gnu.org/software/libtool/) | `LGPL-2.1-or-later WITH Libtool-exception` | Library source |
 | unixODBC 2.3.14 | [source](https://www.unixodbc.org/) | `LGPL-2.1-or-later` | Library source |
 | MIT Kerberos 1.22.2 | [source](https://web.mit.edu/kerberos/) | `MIT AND BSD-2-Clause AND BSD-3-Clause AND ISC AND OLDAP-2.8` | Notice |
-| e2fsprogs libcom_err 1.47.4 | [source](https://github.com/tytso/e2fsprogs/tree/v1.47.4) | `MIT` | Notice |
+| e2fsprogs libcom_err 1.47.4 | [source](https://github.com/tytso/e2fsprogs/tree/v1.47.4) | `LicenseRef-MIT-SIPB AND BSD-3-Clause` | Notice |
 | OpenSSL (libcrypto) 3.6.5 | [source](https://github.com/openssl/openssl/tree/openssl-3.6.5) | `Apache-2.0` | Notice |
 | libX11 1.8.12 | [source](https://gitlab.freedesktop.org/xorg/lib/libx11) | `X11 AND MIT` | Notice |
 | libXau 1.0.12 | [source](https://gitlab.freedesktop.org/xorg/lib/libxau) | `X11` | Notice |

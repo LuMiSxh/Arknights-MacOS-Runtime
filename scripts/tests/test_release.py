@@ -10,6 +10,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import pytest
+
 from scripts.release.toolchain import collect_toolchain
 from scripts.release.verify import (
     ReleaseValidationError,
@@ -362,7 +364,7 @@ def _write_external_fixture(root: Path) -> None:
         path.write_text(content, encoding="utf-8")
 
 
-def _write_external_archives(root: Path) -> None:
+def _write_external_archives(root: Path, *, absent_license: str | None = None) -> None:
     def add_file(tar: tarfile.TarFile, name: str, data: bytes) -> None:
         member = tarfile.TarInfo(name)
         member.size = len(data)
@@ -383,6 +385,8 @@ def _write_external_archives(root: Path) -> None:
                 for name in ("Wine (upstream)", "DXMT", "FEX")
             ]
         }
+        if absent_license:
+            index["components"][0]["files"].append(absent_license)
         add_dir(tar, "Runtime/Licenses/runtime")
         add_file(tar, "Runtime/Licenses/index.json", json.dumps(index).encode())
         add_file(tar, "Runtime/Licenses/runtime/MIT.txt", b"license\n")
@@ -401,11 +405,7 @@ def _write_external_archives(root: Path) -> None:
         add_file(tar, "docs/arm/provenance.md", b"provenance\n")
 
 
-def test_external_target_accepts_a_complete_license_payload(tmp_path):
-    root = tmp_path / "external"
-    root.mkdir()
-    _write_external_fixture(root)
-    _write_external_archives(root)
+def _verify_external(root: Path) -> dict:
     (root / "validation.json").write_text(
         json.dumps(
             {
@@ -419,7 +419,7 @@ def test_external_target_accepts_a_complete_license_payload(tmp_path):
         encoding="utf-8",
     )
 
-    validation = verify_release(
+    return verify_release(
         repository_root=root,
         version="0.9.0",
         commit="7" * 40,
@@ -431,8 +431,30 @@ def test_external_target_accepts_a_complete_license_payload(tmp_path):
         target="native-arm64",
     )
 
+
+def test_external_target_accepts_a_complete_license_payload(tmp_path):
+    root = tmp_path / "external"
+    root.mkdir()
+    _write_external_fixture(root)
+    _write_external_archives(root)
+
+    validation = _verify_external(root)
+
     assert validation["releaseEligible"] is False
     assert validation["builtExternally"] is True
+
+
+def test_external_target_rejects_a_missing_license_file(tmp_path):
+    root = tmp_path / "external"
+    root.mkdir()
+    _write_external_fixture(root)
+    _write_external_archives(root, absent_license="upstream/ffmpeg/COPYING")
+
+    with pytest.raises(
+        ReleaseValidationError,
+        match="missing a license file: Runtime/Licenses/upstream/ffmpeg/COPYING",
+    ):
+        _verify_external(root)
 
 
 def test_toolchain_records_each_formula_when_another_is_not_installed():

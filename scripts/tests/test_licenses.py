@@ -85,6 +85,13 @@ class LicenseAssemblyTests(unittest.TestCase):
         self.assertIn("FEX", arm)
         self.assertNotIn("MoltenVK", arm)
 
+    def test_generate_without_inventory_filters_by_target(self) -> None:
+        shipped = generate(ROOT, None, target="native-arm64")
+
+        names = {item["name"] for item in shipped["components"]}
+        self.assertIn("FFmpeg", names)
+        self.assertNotIn("MoltenVK", names)
+
     def test_generate_writes_the_target_payload(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             inventory = Path(directory) / "inventory.tsv"

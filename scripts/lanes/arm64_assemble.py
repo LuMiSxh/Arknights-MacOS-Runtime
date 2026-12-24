@@ -122,9 +122,10 @@ def _rename_loader_bundle(wine: Path) -> None:
 def _write_notices(archive_root: Path, wine_root: Path) -> None:
     generate(ROOT, archive_root, target=NATIVE_ARM64_TARGET)
     external = archive_root / "Licenses" / "external"
-    source_licenses = wine_root / "share" / "licenses"
-    if source_licenses.is_dir():
-        shutil.copytree(source_licenses, external, symlinks=True)
+    source_licenses = _require_directory(
+        wine_root / "share" / "licenses", "external license directory"
+    )
+    shutil.copytree(source_licenses, external, symlinks=True)
 
 
 def assemble(
