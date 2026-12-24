@@ -1,8 +1,8 @@
 # Releasing
 
-One workflow, **Runtime Build**, builds and publishes the runtime. You dispatch it by hand. Nothing publishes automatically. The `candidate` channel builds disposable artifacts. The `release` channel publishes both lanes under one tag and creates only a draft. [Testing](testing.md) lists the checks, and the [runtime format](runtime-format.md) defines the assets.
+One workflow, **Runtime Build**, builds and publishes the runtime. You dispatch it by hand. Nothing publishes automatically. It releases both lanes under one tag and creates only a draft. [Testing](testing.md) lists the checks, and the [runtime format](runtime-format.md) defines the assets.
 
-A build is promotable only after source and patch checks, a clean build, archive validation, complete corresponding source and licenses, and the manual compatibility checks.
+A build is promotable only after source and patch checks, a clean build, archive validation, the source archives and licenses, and the manual compatibility checks. The [redistribution inventory](legal/redistribution.md) lists the known source gaps.
 
 ## Lanes
 
@@ -18,24 +18,14 @@ Both lanes share one tag, `vX.Y.Z`. The client pins the release archive URL and 
 | Input | Value |
 | --- | --- |
 | `version` | Bare SemVer, such as `1.0.0-rc1`. No `+x86`, `+arm`, or leading `v`. |
-| `channel` | `candidate` (default) or `release`. |
-| `target` | `both` (default), `rosetta-x86_64`, or `native-arm64`. |
 | `force_rebuild` | `false` (default) or `true`. Rebuilds both lanes even when a lane matches the last release. |
 
 Every lane job has read-only permissions and uploads `runtime-<target>` for 3 days. Only the `publish` job has write permission.
 
-## Candidate
-
-1. Dispatch **Runtime Build** with `channel` set to `candidate` and a prerelease version, such as `1.0.0-rc1`.
-2. Set `target` to one lane, or to `both`.
-3. Download the artifact `runtime-<target>` from the run.
-
-A candidate creates no tag and no release. The x86_64 lane runs from any branch. The ARM64 lane runs only from a branch that its environment allows (see [ARM64 setup](#arm64-setup)).
-
 ## Release
 
-1. Dispatch **Runtime Build** from the clean, protected default branch with `channel` set to `release` and `target` set to `both`. A release of one lane is not possible. Never create the tag first.
-2. `prepare` checks that the tag and GitHub Release do not exist. It compares each lane's `laneInputSha256` against the newest eligible published release (a stable release reuses only stable releases; a prerelease may reuse either).
+1. Dispatch **Runtime Build** from the clean, protected default branch. A release always contains both lanes. Never create the tag first.
+2. `prepare` checks that the tag and GitHub Release do not exist. It compares each lane's `laneInputSha256` against the newest eligible published release (stable or prerelease, never a draft).
 3. A matching lane with `force_rebuild` `false` runs `reuse-<arch>`. That job downloads the prior archives, verifies them against `SHA256SUMS`, and re-stamps the provenance fragment with `reusedFrom`. Any other lane builds and runs its smoke job.
 4. `smoke-x86_64` boots a prefix and creates a Direct3D 11 device on `macos-15` and `macos-26`. `smoke-arm64` boots a fresh prefix, checks the loader entitlement and `x18`, and runs on `macos-26`.
 5. `combine` runs after the clean-build, `releaseEligible`, checksum, provenance, notice, and corresponding-source gates pass. It writes one `provenance.json` and one `THIRD-PARTY-NOTICES.txt`.
@@ -49,7 +39,7 @@ A failed build creates no tag and no release. A version never gets reused after 
 ## ARM64 setup
 
 - The repository secret `ARM64_RUNTIME_CATALOG_URL` holds the catalog URL. The `release-arm64` environment scopes it to the `build-arm64` job. Restrict that environment to `main`, `release/*`, and `version-*`.
-- `shared.toolchain.llvmMingw` in `runtime.lock.json` pins llvm-mingw. The variables `LLVM_MINGW_URL` and `LLVM_MINGW_SHA256` apply only when the lock has no pin.
+- `shared.toolchain.llvmMingw` in `runtime.lock.json` pins llvm-mingw.
 - The lane fetches the pinned catalog release, builds DXMT, repacks the tree, and applies the binary patches. See [the ARM64 lane](arm/README.md).
 - The release gate requires `inheritedMachOAboveTarget` to be `0`. Check the validation report before you publish.
 - The release notes and `provenance.json` credit [wine-build-new](https://github.com/riverfog7/wine-build-new). `provenance.json` records the catalog id, SHA-256, and size in the `wine.artifact` field of the `native-arm64` entry.
@@ -57,7 +47,7 @@ A failed build creates no tag and no release. A version never gets reused after 
 
 ## Deltas
 
-A delta turns an installed runtime of an earlier release into the new one. The `deltas` job writes deltas for the `release` channel only.
+A delta turns an installed runtime of an earlier release into the new one. The `deltas-x86_64` and `deltas-arm64` jobs write the delta archives.
 
 1. The job takes the three newest published releases before the new one. Drafts and prereleases never serve as sources.
 2. It downloads each source `runtime-<arch>.tar.xz` and checks it against `SHA256SUMS`.

@@ -1,0 +1,6 @@
+Wine 11.22
+Copyright by the Wine project authors. The AUTHORS file in the Wine source names them.
+
+The native-arm64 runtime contains Wine from the upstream project at commit 9f8c4ae4d35c7ff4153267aba9618c026f5f5583.
+The external wine-build-new project builds it with patches, which include the patches that docs/patch-registry.md lists.
+Wine uses the GNU Lesser General Public License, version 2.1 or later.

@@ -9,6 +9,7 @@ The clean x86_64 build starts with an empty `Libraries/` directory. It installs 
 - WineCX / Wine: Windows compatibility runtime.
     - Source: <!-- pin:wine.link -->[`dappermint/winecx@a54b824`](https://github.com/dappermint/winecx/tree/a54b8240683e92bf4c15cb1ba6bf92a9539bd768)<!-- /pin -->
     - License: `LGPL-2.1-or-later`; [`LICENSES/Wine-LGPL-2.1.txt`](../../LICENSES/Wine-LGPL-2.1.txt)
+    - Source for `native-arm64`: <!-- pin:wine-arm64.link -->[`wine/wine@9f8c4ae`](https://gitlab.winehq.org/wine/wine/-/tree/9f8c4ae4d35c7ff4153267aba9618c026f5f5583)<!-- /pin -->, version <!-- pin:wine-arm64.version -->11.22<!-- /pin -->, with the patches of this project and of the external build.
     - Obligation: ship complete corresponding source for the modified build and the LGPL materials.
 - DXMT: D3D10 and D3D11 over Metal, plus the WineMetal bridge. Both lanes pin one commit.
     - Source: <!-- pin:dxmt.link -->[`3Shain/dxmt@0060b56`](https://github.com/3Shain/dxmt/tree/0060b56d03e841f345dd6c261342b43a8cf8ad4a)<!-- /pin -->
@@ -20,7 +21,7 @@ The clean x86_64 build starts with an empty `Libraries/` directory. It installs 
 - FEX: x86_64 emulator for `native-arm64`.
     - Source: [`FEX-Emu/FEX@8f92e80d`](https://github.com/FEX-Emu/FEX/tree/8f92e80dccd043e5f9e2cec1be69f5168562eab9)
     - License: `MIT`; [`LICENSES/runtime/MIT.txt`](../../LICENSES/runtime/MIT.txt), [notice](../../LICENSES/notices/fex.txt)
-    - Obligation: ship the corresponding source and the FEX patches in the source archive.
+    - Obligation: include the MIT license text and the copyright notice. The source archive also contains the FEX patch of this project.
 - MoltenVK: Vulkan-to-Metal library, x86_64 only. This project does not build it.
     - Binary origin: the SHA-256-pinned base archive.
     - Upstream source recorded by the base archive provider: [`KhronosGroup/MoltenVK@db66022`](https://github.com/KhronosGroup/MoltenVK/tree/db66022459ffb663aa2b50f6b018bc2e124f5edf). This project did not build this commit.
@@ -35,6 +36,7 @@ The direct Nix inputs are FreeType, GnuTLS, libpng, zlib, Brotli, bzip2, Nettle,
 
 > [!WARNING]
 > The release does not yet offer the corresponding source of the Nix libraries.
+> The `native-arm64` release does not yet offer the complete corresponding source of Wine and DXMT. Its source archive contains only the patches of this project, `runtime.lock.json`, and `docs/arm/README.md`. The external build applies further patches that the release does not contain.
 
 The Hardware Cursor patch filters one cursor asset basename during file-name resolution. It does not contain, redistribute, or modify game assets.
 
@@ -47,4 +49,4 @@ The Hardware Cursor patch filters one cursor asset basename during file-name res
 
 ## Generated release inventory
 
-The clean build writes `inventory-<arch>.tsv`. Wine and DXMT map to their locked source identities, MoltenVK to the pinned base archive, and FEX to its locked target source. Each Nix library maps to its realised store output and the pinned nixpkgs revision. The source archive, a separate draft asset, and the generated third-party notices all include the inventory.
+The clean build writes `inventory-<arch>.tsv`. Wine and DXMT map to their locked source identities, MoltenVK to the pinned base archive, and FEX to its locked target source. Each Nix library maps to its realised store output and the pinned nixpkgs revision. The x86_64 source archive, a separate draft asset, and the generated third-party notices include the inventory.

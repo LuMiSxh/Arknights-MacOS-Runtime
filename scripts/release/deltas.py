@@ -14,7 +14,6 @@ import multiprocessing
 import posixpath
 import shutil
 import struct
-import subprocess
 import tarfile
 import tempfile
 from collections.abc import Mapping, Sequence
@@ -43,10 +42,10 @@ from scripts.lib.artifact import (
     write_archive,
 )
 from scripts.lib.console import info, make_app, run_app, warning
+from scripts.release.reuse import ReuseError, _gh, list_releases
 
 ARCHITECTURES = ("x86_64", "arm64")
 SOURCE_COUNT = 3
-RELEASE_LIMIT = 100
 SCHEMA_VERSION = 1
 PATCH_MAGIC = b"RTBSDF01"
 PATCH_HEADER_SIZE = 24
@@ -93,29 +92,6 @@ def select_sources(
         reverse=True,
     )
     return [release["tagName"].removeprefix("v") for release in published[:count]]
-
-
-def _gh(*arguments: str) -> str:
-    result = subprocess.run(
-        ["gh", *arguments], capture_output=True, text=True, check=False
-    )
-    if result.returncode != 0:
-        raise DeltaError(f"gh failed: {result.stderr.strip()}")
-    return result.stdout
-
-
-def list_releases() -> list[dict[str, Any]]:
-    """Return the releases of this repository as `gh release list` reports them."""
-    return json.loads(
-        _gh(
-            "release",
-            "list",
-            "--limit",
-            str(RELEASE_LIMIT),
-            "--json",
-            "tagName,isDraft,isPrerelease,publishedAt",
-        )
-    )
 
 
 def download_runtime_archive(version: str, arch: str, directory: Path) -> Path:
@@ -502,7 +478,7 @@ def cmd_deltas(
         )
     try:
         sources = select_sources(list_releases(), version)
-    except (DeltaError, OSError, ValueError) as problem:
+    except (ReuseError, OSError, ValueError) as problem:
         warning(f"deltas skipped: cannot list releases: {problem}")
         return
     if not sources:
@@ -522,6 +498,7 @@ def cmd_deltas(
                     )
                 except (
                     DeltaError,
+                    ReuseError,
                     ArtifactError,
                     OSError,
                     tarfile.TarError,

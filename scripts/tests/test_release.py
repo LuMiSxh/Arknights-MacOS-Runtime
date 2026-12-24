@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from scripts.release.toolchain import collect_toolchain
 from scripts.release.verify import (
     ReleaseValidationError,
     normalize_version,
@@ -441,6 +442,29 @@ def test_external_target_accepts_the_minimal_notice_set(tmp_path):
         "Runtime/Licenses/runtime/MIT.txt",
         "Runtime/Licenses/runtime/Apache-2.0.txt",
     } <= names
+
+
+def test_toolchain_records_each_formula_when_another_is_not_installed():
+    installed = {"llvm@15": "llvm@15 15.0.7", "pkg-config": "pkgconf 2.5.1"}
+
+    def run(command: list[str]) -> str | None:
+        if command[:3] != ["brew", "list", "--versions"]:
+            return None
+        # `brew list` fails as a whole when any named formula is missing.
+        lines = [installed.get(name) for name in command[3:]]
+        return None if None in lines else "\n".join(filter(None, lines))
+
+    assert collect_toolchain(run)["brew"] == {
+        "bison": "unavailable",
+        "ccache": "unavailable",
+        "flex": "unavailable",
+        "just": "unavailable",
+        "llvm@15": "15.0.7",
+        "meson": "unavailable",
+        "mingw-w64": "unavailable",
+        "ninja": "unavailable",
+        "pkg-config": "2.5.1",
+    }
 
 
 if __name__ == "__main__":

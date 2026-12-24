@@ -10,7 +10,6 @@ from scripts.lib.artifact import CHECKSUMS_NAME, sha256, write_checksums
 from scripts.release.fingerprint import lane_fingerprint
 from scripts.release.manifest import ManifestError, finalize
 from scripts.release.reuse import (
-    ReuseError,
     fetch_reused_lane,
     plan_lanes,
     select_candidate_release,
@@ -216,8 +215,6 @@ def test_plan_lanes_reuses_unchanged_lane_and_respects_force_rebuild(tmp_path):
     plan = plan_lanes(
         repository_root=repo,
         version="1.0.5",
-        channel="release",
-        target="both",
         get_releases=lambda: releases,
         download=fake_download,
     )
@@ -229,8 +226,6 @@ def test_plan_lanes_reuses_unchanged_lane_and_respects_force_rebuild(tmp_path):
     forced = plan_lanes(
         repository_root=repo,
         version="1.0.5",
-        channel="release",
-        target="both",
         force_rebuild=True,
         get_releases=lambda: releases,
         download=fake_download,
@@ -238,14 +233,6 @@ def test_plan_lanes_reuses_unchanged_lane_and_respects_force_rebuild(tmp_path):
     assert forced.build_x86_64 is True
     assert forced.reuse_x86_64_from == ""
     assert forced.build_arm64 is True
-
-    with pytest.raises(ReuseError, match="target=both"):
-        plan_lanes(
-            repository_root=repo,
-            version="1.0.5",
-            channel="release",
-            target="native-arm64",
-        )
 
 
 def test_fetch_reused_lane_verifies_checksums_and_allows_manifest_finalize(tmp_path):
@@ -313,3 +300,26 @@ def test_fetch_reused_lane_rejects_tampered_archive(tmp_path):
             output=tmp_path / "out",
             download=fake_download,
         )
+
+
+@pytest.mark.parametrize(
+    "relative",
+    [
+        "scripts/lock/model.py",
+        "scripts/lock/parse.py",
+        "scripts/lock/patches.py",
+        "scripts/lock/sources.py",
+    ],
+)
+def test_lane_fingerprint_covers_the_lock_readers(tmp_path, relative):
+    _write_repo(tmp_path)
+    path = tmp_path / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("reader = 1\n", encoding="utf-8")
+    x86_before = lane_fingerprint(tmp_path, "rosetta-x86_64")
+    arm_before = lane_fingerprint(tmp_path, "native-arm64")
+
+    path.write_text("reader = 2\n", encoding="utf-8")
+
+    assert lane_fingerprint(tmp_path, "rosetta-x86_64") != x86_before
+    assert lane_fingerprint(tmp_path, "native-arm64") != arm_before

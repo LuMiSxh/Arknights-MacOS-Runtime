@@ -4,6 +4,14 @@ Source: https://github.com/dappermint/winecx/tree/a54b8240683e92bf4c15cb1ba6bf92
 Evidence: The files NOTICES.md, libs/*/LICENSE, libs/*/COPYING, libs/*/COPYRIGHT, and fonts/*.sfd
 of that commit. The claims below come only from these files.
 
+The native-arm64 lane ships upstream Wine instead:
+https://gitlab.winehq.org/wine/wine/-/tree/9f8c4ae4d35c7ff4153267aba9618c026f5f5583
+Its license files below libs/ are identical to the winecx files. Its NOTICES.md only adds a Wayland
+color management section. Its Tahoma font sources differ and keep the same copyright line.
+The "Scope of this notice" items about configure flags apply to the rosetta-x86_64 lane only.
+This project does not know the configure flags of the external native-arm64 build. Whether that build
+contains FFmpeg, OpenCL, or Wayland code is not verified.
+
 Scope of this notice
 - The build script configures Wine with --without-x --without-wayland --without-ffmpeg
   --without-gstreamer --without-opencl --without-cups and installs it with "make install-lib".

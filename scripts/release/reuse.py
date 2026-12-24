@@ -163,8 +163,6 @@ def plan_lanes(
     *,
     repository_root: Path,
     version: str,
-    channel: str,
-    target: str,
     force_rebuild: bool = False,
     get_releases: Callable[[], Sequence[Mapping[str, Any]]] = list_releases,
     download: Callable[[str, Sequence[str], Path], None] = download_release_assets,
@@ -172,16 +170,12 @@ def plan_lanes(
     """Decide which lanes to build and which unchanged lanes to reuse."""
     if normalize_version(version) != version:
         raise ReuseError(f"version must be bare SemVer: {version!r}")
-    if channel == "release" and target != "both":
-        raise ReuseError("a release requires target=both")
-    want_x86_64 = target in ("both", "rosetta-x86_64")
-    want_arm64 = target in ("both", "native-arm64")
     tag = release_tag(version)
 
-    if channel != "release" or force_rebuild:
+    if force_rebuild:
         return LanePlan(
-            build_x86_64=want_x86_64,
-            build_arm64=want_arm64,
+            build_x86_64=True,
+            build_arm64=True,
             reuse_x86_64_from="",
             reuse_arm64_from="",
             release_tag=tag,
@@ -198,9 +192,7 @@ def plan_lanes(
         prior_tag = None
         provenance = None
 
-    def match_lane(lane_name: str, wanted: bool) -> tuple[bool, str]:
-        if not wanted:
-            return False, ""
+    def match_lane(lane_name: str) -> tuple[bool, str]:
         if prior_tag is None or provenance is None:
             return True, ""
         fragment = _fragment_for_target(provenance, lane_name)
@@ -214,8 +206,8 @@ def plan_lanes(
             return False, prior_tag
         return True, ""
 
-    build_x86_64, reuse_x86_64_from = match_lane("rosetta-x86_64", want_x86_64)
-    build_arm64, reuse_arm64_from = match_lane("native-arm64", want_arm64)
+    build_x86_64, reuse_x86_64_from = match_lane("rosetta-x86_64")
+    build_arm64, reuse_arm64_from = match_lane("native-arm64")
     return LanePlan(
         build_x86_64=build_x86_64,
         build_arm64=build_arm64,
@@ -313,10 +305,6 @@ app = make_app(__doc__, no_args_is_help=True)
 @app.command("plan")
 def cmd_plan(
     version: Annotated[str, typer.Option("--version")],
-    channel: Annotated[Literal["candidate", "release"], typer.Option("--channel")],
-    target: Annotated[
-        Literal["both", "rosetta-x86_64", "native-arm64"], typer.Option("--target")
-    ],
     force_rebuild: Annotated[bool, typer.Option("--force-rebuild")] = False,
     github_output: Annotated[Path | None, typer.Option("--github-output")] = None,
 ) -> None:
@@ -325,8 +313,6 @@ def cmd_plan(
         plan = plan_lanes(
             repository_root=ROOT,
             version=version,
-            channel=channel,
-            target=target,
             force_rebuild=force_rebuild,
         )
         outputs = plan.as_outputs()

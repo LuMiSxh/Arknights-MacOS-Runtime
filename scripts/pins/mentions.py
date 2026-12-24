@@ -30,9 +30,12 @@ ALLOWLIST: dict[str, tuple[str, ...]] = {
         "nixpkgs.commit",
         "wine.version",
         "dxmt.version",
+        "wine-arm64.commit",
+        "wine-arm64.version",
     ),
     "LICENSES/notices/wine.txt": ("wine.commit", "wine.version"),
-    "LICENSES/notices/wine-bundled.txt": ("wine.commit",),
+    "LICENSES/notices/wine-bundled.txt": ("wine.commit", "wine-arm64.commit"),
+    "LICENSES/notices/wine-upstream.txt": ("wine-arm64.commit", "wine-arm64.version"),
     "LICENSES/notices/dxmt.txt": ("dxmt.commit", "dxmt.version", "dxmt.build"),
     "LICENSES/notices/dxmt-toolchain.txt": ("dxmt.commit", "dxmt.version"),
     "LICENSES/notices/dxmt-headers.txt": ("dxmt.commit", "dxmt.version"),
@@ -45,7 +48,7 @@ SKIPPED_DIRECTORIES = frozenset(
 # Documentation may show marker syntax in a fenced block or in a code span.
 FENCE = re.compile(r"^(```|~~~).*?^\1[^\n]*$|`[^`\n]*`", re.MULTILINE | re.DOTALL)
 INLINE_MARKER = re.compile(
-    r"<!-- pin:(?P<key>[\w.]+)(?:\|(?P<format>code))? -->(?P<body>.*?)<!-- /pin -->"
+    r"<!-- pin:(?P<key>[\w.-]+)(?:\|(?P<format>code))? -->(?P<body>.*?)<!-- /pin -->"
 )
 BLOCK_MARKER = re.compile(
     r"<!-- pin-block:(?P<name>[\w-]+) -->\n(?P<body>.*?)<!-- /pin-block -->",
@@ -53,14 +56,12 @@ BLOCK_MARKER = re.compile(
 )
 
 
-def _slug(repository: str) -> str:
-    return repository.removeprefix("https://github.com/").removesuffix(".git")
-
-
 def _link(repository: str, commit: str) -> str:
-    slug = _slug(repository)
-    short = commit[:SHORT_LENGTH]
-    return f"[`{slug}@{short}`](https://github.com/{slug}/tree/{commit})"
+    url = repository.removesuffix(".git")
+    slug = url.split("/", 3)[3]
+    # GitLab, which hosts upstream Wine, puts its routes behind "/-/".
+    tree = "tree" if url.startswith("https://github.com/") else "-/tree"
+    return f"[`{slug}@{commit[:SHORT_LENGTH]}`]({url}/{tree}/{commit})"
 
 
 def pins_from_lock(lock: Lock) -> dict[str, str]:
@@ -96,7 +97,14 @@ def pins_from_lock(lock: Lock) -> dict[str, str]:
     pins["nixpkgs.commit"] = lock.nixpkgs.commit
     pins["nixpkgs.short"] = lock.nixpkgs.commit[:SHORT_LENGTH]
     pins["nixpkgs.link"] = _link(lock.nixpkgs.repository, lock.nixpkgs.commit)
-    external = lock.lane(NATIVE_ARM64_TARGET).artifact
+    arm64 = lock.lane(NATIVE_ARM64_TARGET)
+    upstream = arm64.sources["wine"]
+    if upstream.version is None:
+        raise PinError(f"{NATIVE_ARM64_TARGET}.sources.wine has no version")
+    pins["wine-arm64.commit"] = upstream.commit
+    pins["wine-arm64.version"] = upstream.version
+    pins["wine-arm64.link"] = _link(upstream.repository, upstream.commit)
+    external = arm64.artifact
     if external is None:
         raise PinError(f"{NATIVE_ARM64_TARGET} has no external artifact")
     pins["wine-arm64.release"] = external.release

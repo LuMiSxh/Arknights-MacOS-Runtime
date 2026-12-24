@@ -5,6 +5,8 @@ import importlib
 import pytest
 
 from scripts.__main__ import COMMANDS, main, resolve
+from scripts.build import main as build_main
+from scripts.lanes.arm64_assemble import BinaryPatchError
 
 
 def _targets() -> list[str]:
@@ -46,3 +48,15 @@ def test_pins_update_requires_the_arm64_lane_for_a_named_release():
         main(["pins", "update", "--release", "wine-11-18-arm64-v4"])
 
     assert failure.value.code == 2
+
+
+def test_build_reports_a_binary_patch_mismatch_without_a_traceback(monkeypatch, capsys):
+    def build_runtime(*args, **kwargs):
+        raise BinaryPatchError("demo: unexpected bytes at offset 0x10")
+
+    monkeypatch.setattr("scripts.lanes.arm64.build_runtime", build_runtime)
+
+    code = build_main(["candidate", "--target", "native-arm64", "--version", "1.0.0"])
+
+    assert code == 1
+    assert "demo: unexpected bytes at offset 0x10" in capsys.readouterr().err

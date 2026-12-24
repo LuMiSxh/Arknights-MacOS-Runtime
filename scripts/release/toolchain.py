@@ -6,7 +6,17 @@ import subprocess
 from collections.abc import Callable
 from typing import Any
 
-BREW_FORMULAE = ("ccache", "just", "mingw-w64", "meson", "ninja")
+BREW_FORMULAE = (
+    "bison",
+    "ccache",
+    "flex",
+    "just",
+    "llvm@15",
+    "meson",
+    "mingw-w64",
+    "ninja",
+    "pkg-config",
+)
 UNAVAILABLE = "unavailable"
 
 Runner = Callable[[list[str]], str | None]
@@ -23,12 +33,13 @@ def run_command(command: list[str]) -> str | None:
 
 def collect_toolchain(run: Runner = run_command) -> dict[str, Any]:
     """Collect brew, Xcode, SDK, and macOS versions. Missing values read `unavailable`."""
-    brew: dict[str, str] = dict.fromkeys(BREW_FORMULAE, UNAVAILABLE)
-    listing = run(["brew", "list", "--versions", *BREW_FORMULAE])
-    for line in (listing or "").splitlines():
-        name, _, versions = line.partition(" ")
-        if name in brew and versions.strip():
-            brew[name] = versions.strip()
+    brew: dict[str, str] = {}
+    for formula in BREW_FORMULAE:
+        # One query per formula: a missing one fails the whole command. An alias
+        # such as pkg-config prints under its real name.
+        listing = run(["brew", "list", "--versions", formula])
+        versions = (listing or "").partition(" ")[2].strip()
+        brew[formula] = versions or UNAVAILABLE
     xcode = run(["xcodebuild", "-version"])
     return {
         "brew": brew,

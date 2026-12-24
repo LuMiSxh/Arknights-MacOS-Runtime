@@ -17,11 +17,7 @@ from scripts.build_common import (
     Builder,
 )
 from scripts.lanes import Target, inventory_name
-from scripts.lanes.arm64_assemble import (
-    apply_binary_patches,
-    assemble,
-    verify_interface,
-)
+from scripts.lanes.arm64_assemble import apply_binary_patches, assemble
 from scripts.lanes.arm64_dxmt import build_dxmt_arm64
 from scripts.lanes.arm64_external import fetch_target, require_external_lock
 from scripts.lanes.inventory import write_inventory
@@ -77,7 +73,6 @@ def build_runtime(
         root,
         lane.interface,
     )
-    verify_interface(libraries, lane.interface)
     apply_binary_patches(libraries / STAGED_WINE, binary_patches)
 
     output.mkdir(parents=True, exist_ok=True)

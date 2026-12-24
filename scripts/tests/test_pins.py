@@ -313,5 +313,23 @@ class CheckTests(PinsTestCase):
         self.assertEqual(self.check(), [])
 
 
+class GuardEveryLaneTests(PinsTestCase):
+    def test_dxmt_bump_keeps_the_pin_when_an_arm64_only_patch_fails(self) -> None:
+        runner = RecordingRunner(
+            failing_patch="0004-winemetal-keep-a-window-s-Metal-view-alive-until-its.patch"
+        )
+
+        result = self.update(runner, only=("dxmt",))
+
+        kept = result.outcomes[0]
+        self.assertEqual((kept.component, kept.status), ("dxmt", "kept"))
+        self.assertIn("dxmt-winemetal-metal-view-refcount", kept.reason)
+        lock = self.lock_on_disk()
+        self.assertEqual(
+            lock["lanes"]["native-arm64"]["sources"]["dxmt"]["commit"],
+            self.lock.lane("native-arm64").sources["dxmt"].commit,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
