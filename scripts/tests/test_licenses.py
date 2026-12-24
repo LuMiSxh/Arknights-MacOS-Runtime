@@ -78,9 +78,7 @@ class LicenseAssemblyTests(unittest.TestCase):
         x86 = {c["name"] for c in resolve_shipped(index, libraries)["components"]}
         arm = {
             c["name"]
-            for c in resolve_shipped(index, libraries, target="native-arm64")[
-                "components"
-            ]
+            for c in resolve_shipped(index, [], target="native-arm64")["components"]
         }
         self.assertIn("MoltenVK", x86)
         self.assertNotIn("FEX", x86)
@@ -90,7 +88,7 @@ class LicenseAssemblyTests(unittest.TestCase):
     def test_generate_writes_the_target_payload(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             inventory = Path(directory) / "inventory.tsv"
-            inventory.write_text(INVENTORY, encoding="utf-8")
+            inventory.write_text("component\trole\tsource\n", encoding="utf-8")
             output = Path(directory) / "out"
             output.mkdir()
             generate(ROOT, output, inventory=inventory, target="native-arm64")

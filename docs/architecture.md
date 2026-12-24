@@ -19,7 +19,7 @@ Both lanes write archive schema 3. The archive has one top-level `Runtime/` dire
 ## Clean x86_64 build
 
 - Wine uses `--enable-archs=x86_64`. The tree has no `lib/wine/i386-windows` and no `DXMT/x32`.
-- Wine uses `--without-gstreamer --without-ffmpeg`. The tree has no GStreamer plugins, FFmpeg, or codec libraries.
+- Wine uses `--without-gstreamer --without-ffmpeg`. The x86_64 tree has no GStreamer plugins, FFmpeg, or codec libraries. The `native-arm64` tree has them. See the [redistribution inventory](legal/redistribution.md).
 - The build derives the bundled library closure from the Mach-O references of the Wine unix modules.
 - `bin/wine64`, `bin/wine`, and `bin/wineloader` are symlinks to `lib/wine/x86_64-unix/wine`. `Arknights` points at `wine64`.
 - `validate_runtime.py --require-64-bit-only` rejects the removed payloads in clean builds.

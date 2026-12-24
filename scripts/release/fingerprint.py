@@ -14,7 +14,6 @@ from pathlib import Path
 from typing import Any
 
 from scripts.lib.artifact import sha256
-from scripts.release.licenses import EXTERNAL_NOTICE_FILES
 
 FINGERPRINT_SCHEMA_VERSION = 1
 
@@ -101,8 +100,6 @@ def _license_slice(root: Path, target: str) -> dict[str, Any]:
         notice = component.get("notice")
         if isinstance(notice, str):
             referenced.add(notice)
-    if target == "native-arm64":
-        referenced.update(EXTERNAL_NOTICE_FILES)
     result: dict[str, Any] = {
         "components": components,
         "files": {

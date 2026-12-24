@@ -377,14 +377,15 @@ def _write_external_archives(root: Path) -> None:
     with tarfile.open(runtime_archive, "w:xz") as tar:
         add_dir(tar, "Runtime")
         add_dir(tar, "Runtime/Licenses")
+        index = {
+            "components": [
+                {"name": name, "files": ["runtime/MIT.txt"]}
+                for name in ("Wine (upstream)", "DXMT", "FEX")
+            ]
+        }
         add_dir(tar, "Runtime/Licenses/runtime")
-        for name in (
-            "Wine-LGPL-2.1.txt",
-            "DXMT-LGPL-2.1.txt",
-            "runtime/MIT.txt",
-            "runtime/Apache-2.0.txt",
-        ):
-            add_file(tar, f"Runtime/Licenses/{name}", b"license\n")
+        add_file(tar, "Runtime/Licenses/index.json", json.dumps(index).encode())
+        add_file(tar, "Runtime/Licenses/runtime/MIT.txt", b"license\n")
         add_file(tar, "Runtime/NOTICE.md", b"# Third-party notices\n")
 
     source_archive = root / "sources.tar.xz"
@@ -400,7 +401,7 @@ def _write_external_archives(root: Path) -> None:
         add_file(tar, "docs/arm/provenance.md", b"provenance\n")
 
 
-def test_external_target_accepts_the_minimal_notice_set(tmp_path):
+def test_external_target_accepts_a_complete_license_payload(tmp_path):
     root = tmp_path / "external"
     root.mkdir()
     _write_external_fixture(root)
@@ -432,16 +433,6 @@ def test_external_target_accepts_the_minimal_notice_set(tmp_path):
 
     assert validation["releaseEligible"] is False
     assert validation["builtExternally"] is True
-
-    with tarfile.open(root / "runtime.tar.xz", "r:xz") as archive:
-        names = {member.name for member in archive.getmembers() if member.isfile()}
-    assert {
-        "Runtime/NOTICE.md",
-        "Runtime/Licenses/Wine-LGPL-2.1.txt",
-        "Runtime/Licenses/DXMT-LGPL-2.1.txt",
-        "Runtime/Licenses/runtime/MIT.txt",
-        "Runtime/Licenses/runtime/Apache-2.0.txt",
-    } <= names
 
 
 def test_toolchain_records_each_formula_when_another_is_not_installed():

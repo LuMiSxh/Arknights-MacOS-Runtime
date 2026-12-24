@@ -13,7 +13,6 @@ from scripts.lanes import RUNTIME_ROOT
 from scripts.release.licenses import (
     ARCHIVE_LICENSES_DIRECTORY,
     ARCHIVE_NOTICE,
-    EXTERNAL_NOTICE_FILES,
     INDEX_NAME,
     TARGET_COMPONENTS,
 )
@@ -202,29 +201,6 @@ def _validate_archive_licenses(
         ) from error
 
 
-def _validate_external_archive_licenses(
-    archive: Path, notice_files: tuple[str, ...]
-) -> None:
-    """Require the minimal external notice set in the runtime archive."""
-    try:
-        with tarfile.open(archive, mode="r:xz") as tar:
-            regular = {member.name for member in tar.getmembers() if member.isfile()}
-            for name in (
-                ARCHIVE_NOTICE_PATH,
-                *(f"{ARCHIVE_LICENSES_PATH}/{file}" for file in notice_files),
-            ):
-                if name not in regular:
-                    raise ReleaseValidationError(
-                        f"runtime archive is missing a regular file: {name}"
-                    )
-    except (OSError, tarfile.TarError) as error:
-        if isinstance(error, ReleaseValidationError):
-            raise
-        raise ReleaseValidationError(
-            f"cannot inspect archive licenses: {archive}"
-        ) from error
-
-
 def _member_text(tar: tarfile.TarFile, member: tarfile.TarInfo) -> str:
     stream = tar.extractfile(member)
     if stream is None or member.size > 1_024 * 1_024:
@@ -320,8 +296,5 @@ def verify_release(
     _validate_source_directories(source_root, TARGET_SOURCE_DIRECTORIES[target])
     _regular_file(archive, "runtime archive")
     _validate_source_archive(source_archive, TARGET_SOURCE_ARCHIVE_MEMBERS[target])
-    if external:
-        _validate_external_archive_licenses(archive, EXTERNAL_NOTICE_FILES)
-    else:
-        _validate_archive_licenses(archive, TARGET_COMPONENTS[target])
+    _validate_archive_licenses(archive, TARGET_COMPONENTS[target])
     return report

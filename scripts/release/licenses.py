@@ -35,15 +35,6 @@ TARGET_COMPONENTS = {
 TARGETS = tuple(TARGET_COMPONENTS)
 DEFAULT_TARGET = "rosetta-x86_64"
 
-# The four license texts copied into the external native-arm64 archive, in
-# addition to the upstream `wine/share/licenses` tree. Paths are relative to
-# `LICENSES/` and map only to files that exist in the repository.
-EXTERNAL_NOTICE_FILES = (
-    "Wine-LGPL-2.1.txt",
-    "DXMT-LGPL-2.1.txt",
-    "runtime/MIT.txt",
-    "runtime/Apache-2.0.txt",
-)
 STATUSES = frozenset(("verified", "unverified"))
 BASES = frozenset(("upstream-declared",))
 UNKNOWN_LICENSE = "NOASSERTION"
@@ -83,6 +74,35 @@ LICENSE_TEXTS: dict[str, tuple[str, ...]] = {
     "Unicode-DFS-2016": ("runtime/Unicode-DFS-2016.txt",),
     "Zlib": ("runtime/Zlib.txt",),
     "ZPL-2.1": ("runtime/ZPL-2.1.txt", "runtime/MinGW-w64-runtime.txt"),
+    # The identifiers below have no shared text. An upstream license file holds each one.
+    "LGPL-2.0-or-later": (
+        "upstream/pango-1.58.2/COPYING",
+        "upstream/lame-4.0/COPYING",
+        "upstream/zvbi-0.2.35/COPYING.LIB",
+    ),
+    "MPL-1.1": ("upstream/cairo-1.18.4/COPYING-MPL-1.1",),
+    "MPL-2.0": ("upstream/graphite2-1.3.15/LICENSE",),
+    "AFL-2.1": ("upstream/d-bus-1.16.2/AFL-2.1.txt",),
+    "ISC": (
+        "upstream/libass-0.17.5/COPYING",
+        "upstream/mit-kerberos-1.22.2/NOTICE",
+    ),
+    "X11": (
+        "upstream/libx11-1.8.12/COPYING",
+        "upstream/libxau-1.0.12/COPYING",
+        "upstream/libxdmcp-1.1.5/COPYING",
+        "upstream/libxcb-1.17.0/COPYING",
+    ),
+    "Unicode-3.0": ("upstream/icu-78.3/LICENSE",),
+    "0BSD": ("upstream/xz-utils-liblzma-5.8.4/COPYING.0BSD",),
+    "WTFPL": ("upstream/zimg-3.0.6/COPYING",),
+    "BSD-2-Clause-Patent": ("upstream/libvmaf-3.2.1/LICENSE",),
+    "BSD-3-Clause-Clear": ("upstream/svt-av1-4.2.0/LICENSE.md",),
+    "BSL-1.0": ("upstream/mesa-kosmickrisp-and-zink-26.3.0-devel/licenses-BSL-1.0",),
+    "HPND-sell-variant": ("upstream/fontconfig-2.18.3/COPYING",),
+    "PCRE2-exception": ("upstream/pcre2-10.48/LICENCE.md",),
+    "Libtool-exception": ("upstream/gnu-libltdl-2.6.2/libltdl-COPYING.LIB",),
+    "LicenseRef-Public-Domain": ("upstream/libmodplug-0.8.9.0/COPYING",),
 }
 # The LGPL-3.0 text refers to the GPL-3.0 text.
 COMPANION_LICENSES = {
@@ -452,6 +472,16 @@ def render_notice(index: dict[str, Any], licenses_root: Path) -> str:
             f"The `source` fields in `{ARCHIVE_LICENSES_DIRECTORY}/{INDEX_NAME}` name "
             "the upstream commits."
         )
+        sources.append(
+            "- All other components of the external build, such as FFmpeg, GStreamer, "
+            "x264, and x265: The release does not contain their complete corresponding "
+            "source, and an offer of it is not yet in place. The source URLs in the index "
+            "name the upstream versions, not the patches and build recipes of the external build."
+        )
+        sources.append(
+            f"- The `{ARCHIVE_LICENSES_DIRECTORY}/external/` directory of the runtime "
+            "archive keeps the license files of the external build."
+        )
     if "MoltenVK" in names:
         sources.append(
             "- MoltenVK: This project does not build MoltenVK. "
@@ -520,7 +550,14 @@ def generate(
         nix_packages=direct_nix_packages(repository_root / BUILD_SCRIPT),
         target=target,
     )
-    shipped = index
+    shipped = {
+        **index,
+        "components": [
+            component
+            for component in index["components"]
+            if target in component.get("targets", [target])
+        ],
+    }
     if inventory is not None:
         try:
             text = inventory.read_text(encoding="utf-8")
