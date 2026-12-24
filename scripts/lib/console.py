@@ -2,16 +2,16 @@
 
 """Rich-backed console output for repository scripts.
 
-Status lines (`info`, `child_output`, `success`, `warning`, `error`) always write to
+Status lines (`info`, `success`, `warning`, `error`) always write to
 stderr so scripts that emit values or paths to stdout remain pipeable. Structured
 tables and summaries print to stdout through `stdout`.
 """
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 
 import typer
 from rich import box
-from rich.console import Console, RenderableType
+from rich.console import Console
 from rich.progress import (
     BarColumn,
     DownloadColumn,
@@ -40,24 +40,19 @@ stderr = Console(stderr=True, theme=THEME, highlight=False, soft_wrap=True)
 
 _SYMBOLS = {
     "info": ("→", "accent"),
-    "child": ("↳", "muted"),
     "success": ("✓", "ok"),
     "warning": ("!", "warn"),
     "error": ("✗", "err"),
 }
 
 
-def _status(kind: str, message: str, indent: str = "") -> None:
+def _status(kind: str, message: str) -> None:
     symbol, style = _SYMBOLS[kind]
-    stderr.print(Text.assemble(indent, (symbol, style), " ", message))
+    stderr.print(Text.assemble((symbol, style), " ", message))
 
 
 def info(message: str) -> None:
     _status("info", message)
-
-
-def child_output(message: str) -> None:
-    _status("child", message, indent="  ")
 
 
 def success(message: str) -> None:
@@ -70,10 +65,6 @@ def warning(message: str) -> None:
 
 def error(message: str) -> None:
     _status("error", message)
-
-
-def section(title: str) -> Text:
-    return Text.assemble(("→", "accent"), " ", (title, "bold"))
 
 
 def make_table(
@@ -93,16 +84,6 @@ def make_table(
     for header, justify in columns:
         table.add_column(header, justify=justify)  # type: ignore[arg-type]
     return table
-
-
-def kv_table(rows: Iterable[tuple[str, str | RenderableType]]) -> Table:
-    """Create a borderless two-column key/value grid for concise summaries."""
-    grid = Table.grid(padding=(0, 2))
-    grid.add_column(style="muted", no_wrap=True)
-    grid.add_column()
-    for key, value in rows:
-        grid.add_row(key, value)
-    return grid
 
 
 def make_download_progress() -> Progress:

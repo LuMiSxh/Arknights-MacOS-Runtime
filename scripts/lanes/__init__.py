@@ -7,12 +7,12 @@ Each lane module defines one `TARGET` and one `build_runtime` function. Shared s
 """
 
 from dataclasses import dataclass
+from typing import Literal
 
 from scripts.build_common import NATIVE_ARM64_TARGET
 
 ROSETTA_X86_64_TARGET = "rosetta-x86_64"
 REQUIRED_TARGETS = (ROSETTA_X86_64_TARGET, NATIVE_ARM64_TARGET)
-WINE_SOURCES = frozenset(("built", "external"))
 ARCHIVE_SUFFIX = ".tar.xz"
 RUNTIME_ROOT = "Runtime"
 
@@ -29,13 +29,9 @@ class Target:
 
     name: str
     arch: str
-    wine_source: str
+    wine_source: Literal["built", "external"]
     dxmt_cross_file: str
     pe_compiler: str
-
-    def __post_init__(self) -> None:
-        if self.wine_source not in WINE_SOURCES:
-            raise ValueError(f"unknown Wine source: {self.wine_source}")
 
     def dxmt_compilers(self) -> dict[str, str]:
         """Return the Meson compiler names of the DXMT cross build."""

@@ -2,6 +2,7 @@
 
 """Checksums, archives, and verified downloads that every runtime lane shares."""
 
+import contextlib
 import hashlib
 import lzma
 import os
@@ -191,22 +192,24 @@ def write_archive(
         try:
             with tarfile.open(fileobj=compressor.stdin, mode="w|") as tar:
                 _write_tar_entries(tar, members)
-        except BaseException:
             compressor.stdin.close()
-            compressor.wait()
-            path.unlink(missing_ok=True)
-            raise
-        compressor.stdin.close()
-        stderr = (
-            compressor.stderr.read().decode("utf-8", errors="replace")
-            if compressor.stderr
-            else ""
-        )
-        if compressor.wait() != 0:
-            path.unlink(missing_ok=True)
-            raise ArtifactError(
-                f"xz compression failed for {tar_name}: {stderr.strip()}"
+            stderr = (
+                compressor.stderr.read().decode("utf-8", errors="replace")
+                if compressor.stderr
+                else ""
             )
+            if compressor.wait() != 0:
+                raise ArtifactError(
+                    f"xz compression failed for {tar_name}: {stderr.strip()}"
+                )
+        except BaseException:
+            path.unlink(missing_ok=True)
+            compressor.kill()
+            # Closing flushes buffered bytes into a pipe that may have no reader.
+            with contextlib.suppress(BrokenPipeError):
+                compressor.stdin.close()
+            compressor.wait()
+            raise
     return path
 
 

@@ -5,6 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import pytest
+
 from scripts.lanes import runtime_archive_name
 from scripts.lib.artifact import write_archive
 
@@ -28,6 +30,22 @@ class ArchiveDeterminismTests(unittest.TestCase):
             second = write_archive(root / "second", name, [(tree, "Runtime")])
 
             self.assertEqual(first.read_bytes(), second.read_bytes())
+
+
+def test_write_archive_removes_the_partial_file_when_xz_dies_early(
+    tmp_path, monkeypatch
+):
+    xz = tmp_path / "xz"
+    xz.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    xz.chmod(0o755)
+    monkeypatch.setattr("scripts.lib.artifact.shutil.which", lambda _: str(xz))
+    payload = tmp_path / "payload"
+    payload.write_bytes(bytes(5 * 1024 * 1024))
+
+    with pytest.raises(BrokenPipeError):
+        write_archive(tmp_path, "out.tar.xz", [(payload, "payload")])
+
+    assert not (tmp_path / "out.tar.xz").exists()
 
 
 if __name__ == "__main__":

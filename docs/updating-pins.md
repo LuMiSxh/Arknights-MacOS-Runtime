@@ -38,7 +38,7 @@ The command stops with no changes when it cannot resolve the base archive or its
 
 ## Patch guard
 
-Before it moves the Wine or DXMT pin, the command fetches the new commit into a temporary directory. It runs `git apply --check` and then `git apply` for each patch of that component, in lock order.
+Before it moves the Wine or DXMT pin, the command fetches the new commit into a temporary directory. It runs `git apply --check` and then `git apply` for each patch of that component, in lock order. For DXMT it checks the patches of each lane, each time from a clean tree.
 
 When a patch fails, the command keeps the old pin of that component and prints the failed patch and the reason. The other components still update, and the exit status stays 0. Port the failed patch to the new commit, then update again.
 

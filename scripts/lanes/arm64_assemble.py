@@ -151,8 +151,10 @@ def _render_notice() -> str:
     ]
     lines += [
         "",
-        "The corresponding-source archive of the same release contains the modified source",
-        "and the build scripts.",
+        "The source archive of the same release contains the Wine, FEX, and DXMT patches of",
+        "this project, `docs/arm/README.md`, and `runtime.lock.json`, which names the upstream",
+        "commits. It does not contain the upstream sources, the build scripts, or the further",
+        "patches that the external build applies.",
         "",
     ]
     return "\n".join(lines)
@@ -224,13 +226,6 @@ def assemble(
 
     _write_notices(archive_root, wine_root)
     return output
-
-
-def verify_interface(libraries: Path, interface: Interface) -> None:
-    for relative in interface.staged_paths():
-        path = libraries / relative
-        if not path.exists():
-            raise AssemblyError(f"assembled tree is missing: {relative}")
 
 
 class BinaryPatchError(RuntimeError):

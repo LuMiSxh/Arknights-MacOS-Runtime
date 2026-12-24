@@ -158,8 +158,9 @@ The CN patches share one default-off gate, `LMISXH_AKMOCL_CN`.
     - Scope: the CN gate and `PCGamePlatform.exe`. Login keeps the `CMyWebViewDlg` parent-chain route, which supports nested dialogs.
     - Payment also requires an exact `Chrome_WidgetWin_0` `WS_CHILD` non-popup with an immediate `CefBrowserWindow` parent. Its `GA_ROOT` must be a non-child window of class `CPayDlg_P_` plus a nonempty suffix. The HWND, parent, and root process IDs must match. Only parent links count. The driver still requires `Chrome.WindowTranslucent` and a layered surface.
     - Each accepted child gets an in-root view with independent color and shape images, source alpha, `SourceConstantAlpha`, root-client geometry, reparent and hide cleanup, and USER hit testing.
-    - `macdrv_init()` computes the Bilibili platform process test once on a Wine thread. `macdrv_is_bilibili_platform_process()` only reads the cached value, because the Cocoa main thread has no TEB on ARM64.
-    - Checks: offline classifier and contract tests, `win32u` and `winemac` compile, and the Bilibili payment-window rendering check.
+    - `macdrv_init()` computes the Bilibili platform process test once on a Wine thread. `macdrv_is_bilibili_platform_process()` only reads the cached value, because the Cocoa main thread has no TEB on ARM64. A process with a `--type=` argument does not pass the test, so Chromium child processes keep Wine's normal behavior.
+    - In the platform process, each visible window that is not minimized gets the level `CGShieldingWindowLevel() + 1`. The process uses the accessory activation policy, so it has no Dock icon and no menu bar. It activates only when Wine requests it.
+    - Checks: the gate test in `scripts/tests/test_patches.py`, `win32u` and `winemac` compile, and the Bilibili payment-window rendering check.
 - [`wine-cn-bilibili-join-all-spaces`](../patches/wine/0008-winemac-bilibili-join-all-spaces.patch) (`0008`)
     - Makes the Bilibili platform window join all Spaces, so it stays visible over a game in a native fullscreen Space.
     - Scope: the CN gate and `PCGamePlatform.exe`, through the `macdrv_is_bilibili_platform_process()` test of `0007`. In `adjustFullScreenBehavior:` it clears `FullScreenPrimary` and sets `CanJoinAllSpaces` and `FullScreenAuxiliary`. It applies only after `0007`.

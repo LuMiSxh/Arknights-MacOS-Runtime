@@ -73,8 +73,6 @@ jobs:
                   fi
                   args=(
                     --version "$VERSION"
-                    --channel release
-                    --target both
                     --github-output "$GITHUB_OUTPUT"
                   )
                   if [[ "$FORCE_REBUILD" == true ]]; then
@@ -452,25 +450,18 @@ jobs:
               uses: actions/cache@v6.1.0
               with:
                   path: ${{ github.workspace }}/.build/toolchains/llvm-mingw.tar.xz
-                  key: ${{ runner.os }}-${{ runner.arch }}-arm64-toolchain-${{ hashFiles('runtime.lock.json') }}-${{ vars.LLVM_MINGW_SHA256 }}
+                  key: ${{ runner.os }}-${{ runner.arch }}-arm64-toolchain-${{ hashFiles('runtime.lock.json') }}
                   restore-keys: |
                       ${{ runner.os }}-${{ runner.arch }}-arm64-toolchain-${{ hashFiles('runtime.lock.json') }}-
                       ${{ runner.os }}-${{ runner.arch }}-arm64-toolchain-
 
             - name: Install llvm-mingw
               shell: bash
-              env:
-                  LLVM_MINGW_URL: ${{ vars.LLVM_MINGW_URL }}
-                  LLVM_MINGW_SHA256: ${{ vars.LLVM_MINGW_SHA256 }}
               run: |
                   set -euo pipefail
                   pin="$(uv run --locked --no-dev -m scripts lock llvm-mingw)"
                   url="${pin%%$'\n'*}"
                   sha="${pin#*$'\n'}"
-                  if [ -z "$url" ]; then
-                    url="$LLVM_MINGW_URL"
-                    sha="$LLVM_MINGW_SHA256"
-                  fi
                   test -n "$url"
                   test -n "$sha"
                   archive=.build/toolchains/llvm-mingw.tar.xz

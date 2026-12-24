@@ -15,7 +15,7 @@ import typer
 
 from scripts.build_common import ROOT, Builder, BuildError
 from scripts.lanes import arm64, x86_64
-from scripts.lanes.arm64_assemble import AssemblyError
+from scripts.lanes.arm64_assemble import AssemblyError, BinaryPatchError
 from scripts.lanes.arm64_external import FetchError
 from scripts.lib.artifact import ArtifactError
 from scripts.lib.console import error, make_app, run_app, success
@@ -32,6 +32,7 @@ LANES = {lane.TARGET.name: lane for lane in (x86_64, arm64)}
 FAILURES = (
     ArtifactError,
     AssemblyError,
+    BinaryPatchError,
     BuildError,
     FetchError,
     LicenseError,

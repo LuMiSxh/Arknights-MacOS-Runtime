@@ -13,7 +13,7 @@ Each release `v<to>` publishes these assets per architecture (`x86_64` or `arm64
 | `runtime-<arch>.tar.xz` | Full runtime archive (archive schema 3). |
 | `runtime-<arch>.json` | Runtime manifest (manifest schema 1). |
 | `runtime-<arch>-from-<from>.delta.tar.xz` | Delta from release `<from>` to `<to>` (delta schema 1). `<from>` is a bare version, for example `1.0.1`. |
-| `source-<arch>.tar.xz` | Corresponding source archive. |
+| `source-<arch>.tar.xz` | Source archive. `x86_64`: the patched Wine and DXMT sources and the build scripts. `arm64`: the patches of this project, `runtime.lock.json`, and `docs/arm/README.md`. |
 | `inventory-<arch>.tsv` | Runtime component inventory. |
 
 Each release also publishes `provenance.json`, `THIRD-PARTY-NOTICES.txt` and `SHA256SUMS`.

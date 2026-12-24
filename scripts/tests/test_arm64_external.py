@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import tarfile
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -465,3 +466,29 @@ def test_assemble_rejects_a_symlink_escape(tmp_path):
             archive_root=tmp_path,
             interface=_interface(),
         )
+
+
+def test_fetch_target_drops_files_of_an_earlier_extraction(tmp_path, monkeypatch):
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:xz") as tar:
+        member = tarfile.TarInfo("wine/bin/new")
+        member.size = 3
+        tar.addfile(member, io.BytesIO(b"new"))
+    archive = buffer.getvalue()
+    catalog_url = "https://catalog.example/catalog.json"
+    archive_url = "https://download.example/archive.tar.xz"
+    monkeypatch.setenv("ARM64_RUNTIME_CATALOG_URL", catalog_url)
+    responses = {catalog_url: _catalog(_release(archive)), archive_url: archive}
+    lane = replace(_lane(), artifact=Artifact("wine", RELEASE_ID, _sha256(archive)))
+    wine = tmp_path / "incoming" / "wine"
+    wine.mkdir(parents=True)
+    (wine / "stale").write_bytes(b"old")
+
+    fetch_external.fetch_target(
+        lane, tmp_path / "incoming", fetch=responses.__getitem__
+    )
+
+    assert sorted(p.relative_to(wine).as_posix() for p in wine.rglob("*")) == [
+        "bin",
+        "bin/new",
+    ]

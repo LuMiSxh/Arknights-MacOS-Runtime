@@ -18,6 +18,7 @@ from scripts.release.licenses import (
     load_index,
     parse_inventory,
     resolve_shipped,
+    third_party_notices,
     validate_index,
 )
 
@@ -103,7 +104,8 @@ class LicenseAssemblyTests(unittest.TestCase):
             notice = (output / ARCHIVE_NOTICE).read_text(encoding="utf-8")
             self.assertIn("| FEX |", notice)
             self.assertNotIn("| MoltenVK |", notice)
-            self.assertIn("- FEX:", notice)
+            self.assertIn("- Wine, FEX, and DXMT:", notice)
+            self.assertNotIn("contains the modified source", notice)
 
     def test_generate_writes_licenses_and_notice(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -127,6 +129,34 @@ class LicenseAssemblyTests(unittest.TestCase):
             self.assertNotIn("| zlib |", notice)
             with self.assertRaisesRegex(LicenseError, "already exists"):
                 generate(ROOT, output, inventory=inventory)
+
+
+class Arm64NoticeTests(unittest.TestCase):
+    def test_arm64_notices_name_the_upstream_wine_that_the_lane_ships(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            inventory = Path(directory) / "inventory-arm64.tsv"
+            inventory.write_text("component\trole\tsource\n", encoding="utf-8")
+
+            notices = third_party_notices(ROOT, inventory, "native-arm64")
+
+        rows = [
+            line.split(" | ")[:2]
+            for line in notices.splitlines()
+            if line.startswith("| Wine")
+        ]
+        self.assertEqual(
+            rows,
+            [
+                ["| Wine (upstream)", "11.22"],
+                ["| Wine in-tree libraries and fonts (upstream)", "11.22"],
+            ],
+        )
+        self.assertIn(
+            "The native-arm64 runtime contains Wine from the upstream project at "
+            "commit 9f8c4ae4d35c7ff4153267aba9618c026f5f5583.",
+            notices,
+        )
+        self.assertNotIn("Wine (WineCX)", notices)
 
 
 if __name__ == "__main__":

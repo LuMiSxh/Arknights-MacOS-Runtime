@@ -313,16 +313,16 @@ def guard_patches(
 ) -> str | None:
     """Apply the patches of a component in lock order to a shallow clone of `commit`.
 
-    Return None when all patches apply, else the reason. Like `scripts.lock prepare`,
-    each patch is checked and then applied, so later patches see earlier ones.
+    Every lane that `apply_state` moves to `commit` is checked from a clean tree. Return
+    None when all patches apply, else the reason. Like `scripts.lock prepare`, each patch
+    is checked and then applied, so later patches see earlier ones.
     """
-    lane = lock.lane(DEFAULT_LANE)
-    repository = lane.sources[component].repository
-    patches = [
-        patch
-        for patch in lock.patches
-        if patch.component == component and DEFAULT_LANE in patch.files
+    lanes = [
+        name
+        for name, lane in lock.lanes.items()
+        if name == DEFAULT_LANE or (component == "dxmt" and component in lane.sources)
     ]
+    repository = lock.lane(DEFAULT_LANE).sources[component].repository
     with tempfile.TemporaryDirectory(prefix=f"pins-{component}-") as directory:
         git = ["git", "-C", directory]
         for step in (
@@ -333,10 +333,20 @@ def guard_patches(
             status, output = run(step)
             if status != 0:
                 return f"cannot fetch {commit[:SHORT_LENGTH]}: {output}"
-        for patch in patches:
-            path = str(root / patch.files[DEFAULT_LANE].path)
-            for action in (["--check"], []):
-                status, output = run([*git, "apply", *action, path])
+        for name in lanes:
+            for step in (
+                [*git, "reset", "-q", "--hard", "FETCH_HEAD"],
+                [*git, "clean", "-q", "-fdx"],
+            ):
+                status, output = run(step)
                 if status != 0:
-                    return f"patch {patch.id} does not apply: {output}"
+                    return f"cannot reset the clone for {name}: {output}"
+            for patch in lock.patches:
+                if patch.component != component or name not in patch.files:
+                    continue
+                path = str(root / patch.files[name].path)
+                for action in (["--check"], []):
+                    status, output = run([*git, "apply", *action, path])
+                    if status != 0:
+                        return f"patch {patch.id} does not apply to {name}: {output}"
     return None

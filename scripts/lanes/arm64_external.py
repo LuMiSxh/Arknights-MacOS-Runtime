@@ -11,6 +11,7 @@ DXMT is built locally by `scripts/lanes/arm64_dxmt.py`, not downloaded.
 import json
 import os
 import re
+import shutil
 import tarfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -215,6 +216,9 @@ def fetch_target(
         fetch=fetch,
     )
     info(f"Fetched catalog release {release['id']}")
+    # Extraction merges into an existing tree and would keep files of an earlier pin.
+    if (output / "wine").exists():
+        shutil.rmtree(output / "wine")
     _extract_archive(archive, output)
     if not (output / "wine").is_dir():
         raise FetchError("extracted archive has no wine directory")

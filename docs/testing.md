@@ -11,7 +11,6 @@ This page lists the checks that run before a release and the manual canary. [Rel
 2. Run `just monitor` to verify every pinned upstream commit and report newer heads. It never changes the lock. A changed head is informational. An unreachable or missing pin fails the monitor.
 3. Run `just prepare`. It applies every patch in lock order without fuzz. Use `--skip-patch ID` to leave one patch out before a rebase.
 4. Run `just build`, then `just verify`. The verifier checks archive paths, file types, DXMT native-loader markers, dependency references, and deployment targets.
-5. To test one lane in CI, dispatch **Runtime Build** with `channel` set to `candidate` and one `target`. The lane smoke job runs after the build.
 
 The source monitor also runs weekly (Saturday, 04:00 UTC) and on manual dispatch.
 

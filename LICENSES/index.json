@@ -35,7 +35,10 @@
             "status": "verified",
             "basis": "upstream-declared",
             "notice": "notices/wine.txt",
-            "lock": "lanes.rosetta-x86_64.sources.wine"
+            "lock": "lanes.rosetta-x86_64.sources.wine",
+            "targets": [
+                "rosetta-x86_64"
+            ]
         },
         {
             "name": "Wine in-tree libraries and fonts",
@@ -62,7 +65,56 @@
             "status": "verified",
             "basis": "upstream-declared",
             "notice": "notices/wine-bundled.txt",
-            "note": "Read in winecx at the pinned commit: NOTICES.md, libs/*/LICENSE|COPYING|COPYRIGHT, fonts/*.sfd. Texts of libtiff, OLDAP-2.8, and TU-Berlin-2.0 match the SPDX texts after whitespace normalisation. The texts of Zlib, BSD-2-Clause (JXR), and the IJG license body match with other holder lines. Unicode-DFS-2016 is by wording only (confidence: medium, the file is the 2022 ICU variant). Items without an SPDX text (Unicode Bidirectional Algorithm, X11/DEC, RTF Tools, ray-box article, SQLite, ICU License) are verbatim in the notice. Dual-licensed code uses the MIT terms. Which of these libraries and fonts the shipped binaries contain is inferred from the configure flags and make install-lib in scripts/lanes/x86_64.py. It is not proven by binary inspection."
+            "note": "Read in winecx at the pinned commit: NOTICES.md, libs/*/LICENSE|COPYING|COPYRIGHT, fonts/*.sfd. Texts of libtiff, OLDAP-2.8, and TU-Berlin-2.0 match the SPDX texts after whitespace normalisation. The texts of Zlib, BSD-2-Clause (JXR), and the IJG license body match with other holder lines. Unicode-DFS-2016 is by wording only (confidence: medium, the file is the 2022 ICU variant). Items without an SPDX text (Unicode Bidirectional Algorithm, X11/DEC, RTF Tools, ray-box article, SQLite, ICU License) are verbatim in the notice. Dual-licensed code uses the MIT terms. Which of these libraries and fonts the shipped binaries contain is inferred from the configure flags and make install-lib in scripts/lanes/x86_64.py. It is not proven by binary inspection.",
+            "targets": [
+                "rosetta-x86_64"
+            ]
+        },
+        {
+            "name": "Wine (upstream)",
+            "version": "11.22",
+            "spdx": "LGPL-2.1-or-later",
+            "source": "https://gitlab.winehq.org/wine/wine/-/tree/9f8c4ae4d35c7ff4153267aba9618c026f5f5583",
+            "files": [
+                "Wine-LGPL-2.1.txt"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "notice": "notices/wine-upstream.txt",
+            "lock": "lanes.native-arm64.sources.wine",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "Wine in-tree libraries and fonts (upstream)",
+            "version": "11.22",
+            "spdx": "LGPL-2.1-or-later AND LGPL-2.1-only AND libpng-2.0 AND Zlib AND IJG AND libtiff AND MIT AND BSD-2-Clause AND BSD-3-Clause AND NCSA AND OLDAP-2.8 AND TU-Berlin-2.0 AND Unicode-DFS-2016 AND SGI-B-2.0 AND Bitstream-Vera AND (Apache-2.0 OR MIT)",
+            "source": "https://gitlab.winehq.org/wine/wine/-/tree/9f8c4ae4d35c7ff4153267aba9618c026f5f5583",
+            "files": [
+                "Wine-LGPL-2.1.txt",
+                "runtime/Apache-2.0.txt",
+                "runtime/Bitstream-Vera.txt",
+                "runtime/BSD-2-Clause.txt",
+                "runtime/BSD-3-Clause.txt",
+                "runtime/IJG.txt",
+                "runtime/libpng-2.0.txt",
+                "runtime/libtiff.txt",
+                "runtime/MIT.txt",
+                "runtime/NCSA.txt",
+                "runtime/OLDAP-2.8.txt",
+                "runtime/SGI-B-2.0.txt",
+                "runtime/TU-Berlin-2.0.txt",
+                "runtime/Unicode-DFS-2016.txt",
+                "runtime/Zlib.txt"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "notice": "notices/wine-bundled.txt",
+            "note": "Compared with winecx at its pinned commit: the license files below libs/ and the font sources have the same paths. The license files are identical. NOTICES.md differs by an added Wayland color management section, and tahoma.sfd and tahomabd.sfd differ with the same copyright line. The build is external, so its configure flags and the libraries in its binaries are not verified.",
+            "targets": [
+                "native-arm64"
+            ]
         },
         {
             "name": "DXMT",

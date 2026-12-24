@@ -30,7 +30,7 @@ NIX_INVENTORY_ROLE = "Bundled Nix library"
 BUILD_ONLY_NIX_PACKAGES = frozenset(("vulkan-headers",))
 TARGET_COMPONENTS = {
     "rosetta-x86_64": frozenset(("Wine", "DXMT", "MoltenVK")),
-    "native-arm64": frozenset(("Wine", "DXMT", "FEX")),
+    "native-arm64": frozenset(("Wine (upstream)", "DXMT", "FEX")),
 }
 TARGETS = tuple(TARGET_COMPONENTS)
 DEFAULT_TARGET = "rosetta-x86_64"
@@ -438,15 +438,19 @@ def render_notice(index: dict[str, Any], licenses_root: Path) -> str:
         ]
     names = {item["name"] for item in components}
     sources: list[str] = []
-    if {"Wine", "DXMT"} & names:
+    if "Wine" in names:
         sources.append(
             "- Wine and DXMT: The corresponding-source archive of the same release "
             "contains the modified source and the build scripts."
         )
-    if "FEX" in names:
+    if "Wine (upstream)" in names:
         sources.append(
-            "- FEX: The corresponding-source archive contains the patches. "
-            "The upstream commit in the table identifies the source."
+            "- Wine, FEX, and DXMT: The source archive of the same release contains the "
+            "patches of this project, `runtime.lock.json`, and `docs/arm/README.md`. "
+            "It does not contain the upstream sources, the build scripts, or the further "
+            "patches that the external build applies. "
+            f"The `source` fields in `{ARCHIVE_LICENSES_DIRECTORY}/{INDEX_NAME}` name "
+            "the upstream commits."
         )
     if "MoltenVK" in names:
         sources.append(
