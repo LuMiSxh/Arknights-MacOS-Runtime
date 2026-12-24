@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from scripts.lib.artifact import sha256
-from scripts.release.licenses import EXTERNAL_NOTICE_FILES
+from scripts.release.licenses import needed_files, target_index
 
 FINGERPRINT_SCHEMA_VERSION = 1
 
@@ -87,32 +87,14 @@ def _license_slice(root: Path, target: str) -> dict[str, Any]:
     index_path = licenses_root / "index.json"
     if not index_path.is_file():
         return {}
-    index = json.loads(index_path.read_text(encoding="utf-8"))
-    components = [
-        component
-        for component in index.get("components", [])
-        if isinstance(component, dict) and target in component.get("targets", [target])
-    ]
-    referenced: set[str] = set()
-    for component in components:
-        for relative in component.get("files", []):
-            if isinstance(relative, str):
-                referenced.add(relative)
-        notice = component.get("notice")
-        if isinstance(notice, str):
-            referenced.add(notice)
-    if target == "native-arm64":
-        referenced.update(EXTERNAL_NOTICE_FILES)
-    result: dict[str, Any] = {
-        "components": components,
+    index = target_index(json.loads(index_path.read_text(encoding="utf-8")), target)
+    return {
+        "index": index,
         "files": {
             relative: _file_digest(licenses_root, relative)
-            for relative in sorted(referenced)
+            for relative in needed_files(index)
         },
     }
-    if target == "rosetta-x86_64" and "nixpkgs" in index:
-        result["nixpkgs"] = index["nixpkgs"]
-    return result
 
 
 def lane_fingerprint_inputs(repository_root: Path, target: str) -> dict[str, Any]:

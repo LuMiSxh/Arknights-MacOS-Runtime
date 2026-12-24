@@ -1,0 +1,4 @@
+libjpeg-turbo 3.2.0
+Source: https://github.com/libjpeg-turbo/libjpeg-turbo
+
+This software is based in part on the work of the Independent JPEG Group.

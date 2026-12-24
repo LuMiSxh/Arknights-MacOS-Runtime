@@ -14,6 +14,7 @@
         "runtime/CC0-1.0.txt": "https://github.com/spdx/license-list-data/blob/v3.29.0/text/CC0-1.0.txt",
         "runtime/BSD-2-Clause.txt": "https://github.com/spdx/license-list-data/blob/v3.27.0/text/BSD-2-Clause.txt",
         "runtime/IJG.txt": "https://github.com/spdx/license-list-data/blob/v3.27.0/text/IJG.txt",
+        "runtime/MPL-2.0.txt": "https://www.mozilla.org/media/MPL/2.0/index.txt",
         "runtime/libtiff.txt": "https://github.com/spdx/license-list-data/blob/v3.27.0/text/libtiff.txt",
         "runtime/NCSA.txt": "https://github.com/spdx/license-list-data/blob/v3.27.0/text/NCSA.txt",
         "runtime/OLDAP-2.8.txt": "https://github.com/spdx/license-list-data/blob/v3.27.0/text/OLDAP-2.8.txt",
@@ -21,7 +22,136 @@
         "runtime/Unicode-DFS-2016.txt": "https://github.com/spdx/license-list-data/blob/v3.27.0/text/Unicode-DFS-2016.txt",
         "runtime/SGI-B-2.0.txt": "https://github.com/spdx/license-list-data/blob/v3.27.0/text/SGI-B-2.0.txt",
         "runtime/Bitstream-Vera.txt": "https://github.com/spdx/license-list-data/blob/v3.27.0/text/Bitstream-Vera.txt",
-        "runtime/Spencer-94.txt": "https://github.com/spdx/license-list-data/blob/v3.27.0/text/Spencer-94.txt"
+        "runtime/Spencer-94.txt": "https://github.com/spdx/license-list-data/blob/v3.27.0/text/Spencer-94.txt",
+        "upstream/ffmpeg-8.1.3/LICENSE.md": "https://raw.githubusercontent.com/FFmpeg/FFmpeg/n8.1.3/LICENSE.md",
+        "upstream/gstreamer-1.28.8/gstreamer-COPYING": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/licenses/gstreamer-full/gstreamer-COPYING",
+        "upstream/gstreamer-1.28.8/gst-plugins-base-COPYING": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/licenses/gstreamer-full/gst-plugins-base-COPYING",
+        "upstream/gstreamer-1.28.8/gst-plugins-good-COPYING": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/licenses/gstreamer-full/gst-plugins-good-COPYING",
+        "upstream/gstreamer-1.28.8/gst-plugins-bad-COPYING": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/licenses/gstreamer-full/gst-plugins-bad-COPYING",
+        "upstream/gstreamer-1.28.8/gst-plugins-ugly-COPYING": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/licenses/gstreamer-full/gst-plugins-ugly-COPYING",
+        "upstream/gstreamer-1.28.8/gst-libav-COPYING": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/licenses/gstreamer-full/gst-libav-COPYING",
+        "upstream/x264-0.165.3222/COPYING": "https://code.videolan.org/videolan/x264/-/raw/b35605ace3ddf7c1a5d67a2eb553f034aef41d55/COPYING",
+        "upstream/x265-4.2/COPYING": "https://distfiles.macports.org/x265/x265_4.2.tar.gz#COPYING",
+        "upstream/xvid-1.3.7/LICENSE": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/doc/XviD/LICENSE",
+        "upstream/vid.stab-1.1.2/LICENSE": "https://distfiles.macports.org/libvidstab/vid.stab-1.1.2.tar.gz#LICENSE",
+        "upstream/libmpeg2-0.5.1/COPYING": "https://distfiles.macports.org/libmpeg2/libmpeg2-0.5.1.tar.gz#COPYING",
+        "upstream/a52dec-0.8.0/COPYING": "https://distfiles.macports.org/a52dec/a52dec-0.8.0.tar.gz#COPYING",
+        "upstream/zvbi-0.2.35/README": "https://distfiles.macports.org/zvbi/zvbi-0.2.35.tar.bz2#README",
+        "upstream/zvbi-0.2.35/COPYING": "https://distfiles.macports.org/zvbi/zvbi-0.2.35.tar.bz2#COPYING",
+        "upstream/zvbi-0.2.35/COPYING.LIB": "https://distfiles.macports.org/zvbi/zvbi-0.2.35.tar.bz2#COPYING.LIB",
+        "upstream/lame-4.0/LICENSE": "https://distfiles.macports.org/lame/lame-4.0.tar.gz#LICENSE",
+        "upstream/lame-4.0/COPYING": "https://distfiles.macports.org/lame/lame-4.0.tar.gz#COPYING",
+        "upstream/libbluray-1.3.4/COPYING": "https://distfiles.macports.org/libbluray/libbluray-1.3.4.tar.bz2#COPYING",
+        "upstream/soxr-0.1.3/LICENCE": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/doc/libsoxr/LICENCE",
+        "upstream/libass-0.17.5/COPYING": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/doc/libass/COPYING",
+        "upstream/aom-3.15.1/LICENSE": "https://aomedia.googlesource.com/aom/+/refs/tags/v3.15.1/LICENSE",
+        "upstream/aom-3.15.1/PATENTS": "https://aomedia.googlesource.com/aom/+/refs/tags/v3.15.1/PATENTS",
+        "upstream/dav1d-1.5.4/COPYING": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/doc/dav1d/COPYING",
+        "upstream/svt-av1-4.2.0/LICENSE.md": "https://distfiles.macports.org/svt-av1/SVT-AV1-4.2.0.tar.bz2#LICENSE.md",
+        "upstream/svt-av1-4.2.0/LICENSE-BSD2.md": "https://distfiles.macports.org/svt-av1/SVT-AV1-4.2.0.tar.bz2#LICENSE-BSD2.md",
+        "upstream/svt-av1-4.2.0/PATENTS.md": "https://distfiles.macports.org/svt-av1/SVT-AV1-4.2.0.tar.bz2#PATENTS.md",
+        "upstream/libvmaf-3.2.1/LICENSE": "https://distfiles.macports.org/libvmaf/vmaf-3.2.1.tar.gz#LICENSE",
+        "upstream/libvpx-1.15.0/LICENSE": "https://raw.githubusercontent.com/webmproject/libvpx/v1.15.0/LICENSE",
+        "upstream/libvpx-1.15.0/PATENTS": "https://raw.githubusercontent.com/webmproject/libvpx/v1.15.0/PATENTS",
+        "upstream/openjpeg-2.5.4/LICENSE": "https://distfiles.macports.org/openjpeg/openjpeg-2.5.4.tar.gz#LICENSE",
+        "upstream/zimg-3.0.6/COPYING": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/doc/zimg/COPYING",
+        "upstream/libmodplug-0.8.9.0/COPYING": "https://distfiles.macports.org/libmodplug/libmodplug-0.8.9.0.tar.gz#COPYING",
+        "upstream/mpg123-1.33.7/COPYING": "https://downloads.sourceforge.net/project/mpg123/mpg123/1.33.7/mpg123-1.33.7.tar.bz2#COPYING",
+        "upstream/flac-libflac-1.5.0/COPYING.Xiph": "https://distfiles.macports.org/flac/flac-1.5.0.tar.xz#COPYING.Xiph",
+        "upstream/libogg-1.3.6/COPYING": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/doc/libogg/COPYING",
+        "upstream/libvorbis-1.3.7/COPYING": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/doc/libvorbis/COPYING",
+        "upstream/libtheora-1.2.0/COPYING": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/doc/libtheora/COPYING",
+        "upstream/libtheora-1.2.0/LICENSE": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/doc/libtheora/LICENSE",
+        "upstream/opus-1.6.1/COPYING": "https://distfiles.macports.org/libopus/opus-1.6.1.tar.gz#COPYING",
+        "upstream/speex-1.2.1/COPYING": "https://distfiles.macports.org/speex/speex-1.2.1.tar.gz#COPYING",
+        "upstream/wavpack-5.9.0/COPYING": "https://distfiles.macports.org/wavpack/wavpack-5.9.0.tar.xz#COPYING",
+        "upstream/libwebp-1.6.0/COPYING": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/doc/webp/COPYING",
+        "upstream/orc-0.4.44/COPYING": "https://distfiles.macports.org/orc/orc-0.4.44.tar.xz#COPYING",
+        "upstream/little-cms-2.19.1/LICENSE": "https://distfiles.macports.org/lcms2/lcms2-2.19.1.tar.gz#LICENSE",
+        "upstream/libjpeg-turbo-3.2.0/LICENSE.md": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/doc/libjpeg-turbo/LICENSE.md",
+        "upstream/libpng-1.6.59/LICENSE": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/doc/libpng/LICENSE",
+        "upstream/freetype-2.15.0/LICENSE.TXT": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/doc/freetype/LICENSE.TXT",
+        "upstream/freetype-2.15.0/FTL.TXT": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/doc/freetype/FTL.TXT",
+        "upstream/freetype-2.15.0/GPLv2.TXT": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/doc/freetype/GPLv2.TXT",
+        "upstream/harfbuzz-14.4.0/COPYING": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/doc/harfbuzz/COPYING",
+        "upstream/graphite2-1.3.15/COPYING": "https://distfiles.macports.org/graphite2/graphite2-1.3.15.tgz#COPYING",
+        "upstream/graphite2-1.3.15/LICENSE": "https://distfiles.macports.org/graphite2/graphite2-1.3.15.tgz#LICENSE",
+        "upstream/fribidi-1.0.16/COPYING": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/doc/fribidi/COPYING",
+        "upstream/fontconfig-2.18.3/COPYING": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/doc/fontconfig/COPYING",
+        "upstream/expat-2.9.0/COPYING": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/doc/expat/COPYING",
+        "upstream/libxml2-2.15.4/Copyright": "https://distfiles.macports.org/libxml2/libxml2-2.15.4.tar.xz#Copyright",
+        "upstream/glib-2.88.3/COPYING": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/doc/glib/COPYING",
+        "upstream/glib-networking-2.90.0/COPYING": "https://distfiles.macports.org/glib-networking/glib-networking-2.90.0.tar.xz#COPYING",
+        "upstream/glib-networking-2.90.0/LICENSE_EXCEPTION": "https://distfiles.macports.org/glib-networking/glib-networking-2.90.0.tar.xz#LICENSE_EXCEPTION",
+        "upstream/libproxy-0.5.12/COPYING": "https://distfiles.macports.org/libproxy/libproxy-0.5.12.tar.gz#COPYING",
+        "upstream/pcre2-10.48/LICENCE.md": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/doc/pcre2/LICENCE.md",
+        "upstream/pcre2-10.48/COPYING": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/doc/pcre2/COPYING",
+        "upstream/cairo-1.18.4/COPYING": "https://distfiles.macports.org/cairo/cairo-1.18.4.tar.xz#COPYING",
+        "upstream/cairo-1.18.4/COPYING-LGPL-2.1": "https://distfiles.macports.org/cairo/cairo-1.18.4.tar.xz#COPYING-LGPL-2.1",
+        "upstream/cairo-1.18.4/COPYING-MPL-1.1": "https://distfiles.macports.org/cairo/cairo-1.18.4.tar.xz#COPYING-MPL-1.1",
+        "upstream/pixman-0.46.0/COPYING": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/doc/libpixman/COPYING",
+        "upstream/pango-1.58.2/COPYING": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/doc/pango/COPYING",
+        "upstream/gdk-pixbuf-2.44.8/COPYING": "https://distfiles.macports.org/gdk-pixbuf2/gdk-pixbuf-2.44.8.tar.xz#COPYING",
+        "upstream/librsvg-2.58.5/COPYING.LIB": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/doc/librsvg/COPYING.LIB",
+        "upstream/icu-78.3/LICENSE": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/icu/78.3/LICENSE",
+        "upstream/sdl-2.32.10/LICENSE.txt": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/doc/libsdl2/LICENSE.txt",
+        "upstream/d-bus-1.16.2/COPYING": "https://distfiles.macports.org/dbus/dbus-1.16.2.tar.xz#COPYING",
+        "upstream/d-bus-1.16.2/AFL-2.1.txt": "https://distfiles.macports.org/dbus/dbus-1.16.2.tar.xz#LICENSES/AFL-2.1.txt",
+        "upstream/d-bus-1.16.2/GPL-2.0-or-later.txt": "https://distfiles.macports.org/dbus/dbus-1.16.2.tar.xz#LICENSES/GPL-2.0-or-later.txt",
+        "upstream/d-bus-1.16.2/BSD-3-Clause.txt": "https://distfiles.macports.org/dbus/dbus-1.16.2.tar.xz#LICENSES/BSD-3-Clause.txt",
+        "upstream/d-bus-1.16.2/MIT.txt": "https://distfiles.macports.org/dbus/dbus-1.16.2.tar.xz#LICENSES/MIT.txt",
+        "upstream/gnutls-3.8.13/COPYING.LESSERv2": "https://gitlab.com/gnutls/gnutls/-/raw/3.8.13/COPYING.LESSERv2",
+        "upstream/nettle-3.10.2/COPYINGv2": "https://distfiles.macports.org/nettle/nettle-3.10.2.tar.gz#COPYINGv2",
+        "upstream/nettle-3.10.2/COPYING.LESSERv3": "https://distfiles.macports.org/nettle/nettle-3.10.2.tar.gz#COPYING.LESSERv3",
+        "upstream/nettle-3.10.2/COPYINGv3": "https://distfiles.macports.org/nettle/nettle-3.10.2.tar.gz#COPYINGv3",
+        "upstream/gmp-6.3.0/COPYINGv2": "https://distfiles.macports.org/gmp/gmp-6.3.0.tar.bz2#COPYINGv2",
+        "upstream/gmp-6.3.0/COPYING.LESSERv3": "https://distfiles.macports.org/gmp/gmp-6.3.0.tar.bz2#COPYING.LESSERv3",
+        "upstream/gmp-6.3.0/COPYINGv3": "https://distfiles.macports.org/gmp/gmp-6.3.0.tar.bz2#COPYINGv3",
+        "upstream/libidn2-2.3.8/COPYING": "https://distfiles.macports.org/libidn2/libidn2-2.3.8.tar.gz#COPYING",
+        "upstream/libidn2-2.3.8/COPYINGv2": "https://distfiles.macports.org/libidn2/libidn2-2.3.8.tar.gz#COPYINGv2",
+        "upstream/libidn2-2.3.8/COPYING.LESSERv3": "https://distfiles.macports.org/libidn2/libidn2-2.3.8.tar.gz#COPYING.LESSERv3",
+        "upstream/libidn2-2.3.8/COPYING.unicode": "https://distfiles.macports.org/libidn2/libidn2-2.3.8.tar.gz#COPYING.unicode",
+        "upstream/libtasn1-4.21.0/COPYING.LESSERv2": "https://distfiles.macports.org/libtasn1/libtasn1-4.21.0.tar.gz#COPYING.LESSERv2",
+        "upstream/libunistring-1.5/COPYING": "https://distfiles.macports.org/libunistring/libunistring-1.5.tar.gz#COPYING",
+        "upstream/libunistring-1.5/COPYING.LIB": "https://distfiles.macports.org/libunistring/libunistring-1.5.tar.gz#COPYING.LIB",
+        "upstream/p11-kit-0.26.5/COPYING": "https://distfiles.macports.org/p11-kit/p11-kit-0.26.5.tar.xz#COPYING",
+        "upstream/gnu-gettext-libintl-1.0/COPYING": "https://distfiles.macports.org/gettext/gettext-1.0.tar.xz#gettext-runtime/COPYING",
+        "upstream/gnu-gettext-libintl-1.0/COPYING.LIB": "https://distfiles.macports.org/gettext/gettext-1.0.tar.xz#gettext-runtime/intl/COPYING.LIB",
+        "upstream/gnu-libiconv-1.19/COPYING.LIB": "https://distfiles.macports.org/libiconv/libiconv-1.19.tar.gz#COPYING.LIB",
+        "upstream/libffi-3.4.8/LICENSE": "https://distfiles.macports.org/libffi/libffi-3.4.8.tar.gz#LICENSE",
+        "upstream/brotli-1.2.1/LICENSE": "https://distfiles.macports.org/brotli/brotli-1.2.1.tar.gz#LICENSE",
+        "upstream/bzip2-1.0.8/LICENSE": "https://distfiles.macports.org/bzip2/bzip2-1.0.8.tar.gz#LICENSE",
+        "upstream/zlib-1.3.2/LICENSE": "https://distfiles.macports.org/zlib/zlib-1.3.2.tar.xz#LICENSE",
+        "upstream/zstandard-1.5.7/LICENSE": "https://distfiles.macports.org/zstd/zstd-1.5.7.tar.gz#LICENSE",
+        "upstream/zstandard-1.5.7/COPYING": "https://distfiles.macports.org/zstd/zstd-1.5.7.tar.gz#COPYING",
+        "upstream/xz-utils-liblzma-5.8.4/COPYING": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/doc/xz/COPYING",
+        "upstream/xz-utils-liblzma-5.8.4/COPYING.0BSD": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/doc/xz/COPYING.0BSD",
+        "upstream/gnu-libltdl-2.6.2/COPYING": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/doc/libtool/COPYING",
+        "upstream/gnu-libltdl-2.6.2/libltdl-COPYING.LIB": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/libtool/COPYING.LIB",
+        "upstream/unixodbc-2.3.14/COPYING": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/doc/unixODBC/COPYING",
+        "upstream/mit-kerberos-1.22.2/NOTICE": "https://distfiles.macports.org/kerberos5/krb5-1.22.2.tar.gz#NOTICE",
+        "upstream/e2fsprogs-libcom-err-1.47.4/LICENSE-MIT-SIPB": "https://distfiles.macports.org/e2fsprogs/e2fsprogs-1.47.4.tar.gz#lib/et file headers",
+        "upstream/e2fsprogs-libcom-err-1.47.4/LICENSE-com_right": "https://distfiles.macports.org/e2fsprogs/e2fsprogs-1.47.4.tar.gz#lib/et/com_right.c file header",
+        "upstream/openssl-libcrypto-3.6.5/LICENSE.txt": "https://raw.githubusercontent.com/openssl/openssl/openssl-3.6.5/LICENSE.txt",
+        "upstream/libx11-1.8.12/COPYING": "https://distfiles.macports.org/xorg-libX11/libX11-1.8.12.tar.xz#COPYING",
+        "upstream/libxau-1.0.12/COPYING": "https://distfiles.macports.org/xorg-libXau/libXau-1.0.12.tar.xz#COPYING",
+        "upstream/libxdmcp-1.1.5/COPYING": "https://distfiles.macports.org/xorg-libXdmcp/libXdmcp-1.1.5.tar.xz#COPYING",
+        "upstream/libxcb-1.17.0/COPYING": "https://distfiles.macports.org/xorg-libxcb/libxcb-1.17.0.tar.xz#COPYING",
+        "upstream/vulkan-loader-1.4.363.0/LICENSE.txt": "https://distfiles.macports.org/vulkan-loader/Vulkan-Loader-1.4.363.0.tar.gz#LICENSE.txt",
+        "upstream/spirv-tools-1.4.363.0/LICENSE": "https://raw.githubusercontent.com/KhronosGroup/SPIRV-Tools/vulkan-sdk-1.4.363.0/LICENSE",
+        "upstream/mesa-kosmickrisp-and-zink-26.3.0-devel/license.rst": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/licenses/mesa-wine/license.rst",
+        "upstream/mesa-kosmickrisp-and-zink-26.3.0-devel/licenses-MIT": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/licenses/mesa-wine/licenses/MIT",
+        "upstream/mesa-kosmickrisp-and-zink-26.3.0-devel/licenses-Apache-2.0": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/licenses/mesa-wine/licenses/Apache-2.0",
+        "upstream/mesa-kosmickrisp-and-zink-26.3.0-devel/licenses-BSL-1.0": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/licenses/mesa-wine/licenses/BSL-1.0",
+        "upstream/mesa-kosmickrisp-and-zink-26.3.0-devel/licenses-SGI-B-2.0": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/licenses/mesa-wine/licenses/SGI-B-2.0",
+        "upstream/mesa-kosmickrisp-and-zink-26.3.0-devel/licenses-GPL-1.0-or-later": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/licenses/mesa-wine/licenses/GPL-1.0-or-later",
+        "upstream/mesa-kosmickrisp-and-zink-26.3.0-devel/licenses-GPL-2.0-only": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/licenses/mesa-wine/licenses/GPL-2.0-only",
+        "upstream/mesa-kosmickrisp-and-zink-26.3.0-devel/licenses-exceptions-Linux-Syscall-Note": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/licenses/mesa-wine/licenses/exceptions/Linux-Syscall-Note",
+        "upstream/dxvk-d3d8-and-d3d9-3.2/LICENSE": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/licenses/dxvk-wine/LICENSE",
+        "upstream/dxvk-vendored-dxbc-spirv-and-libdisplay-info-3.2/dxbc-spirv-LICENSE": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/licenses/dxvk-wine/dxbc-spirv/LICENSE",
+        "upstream/dxvk-vendored-dxbc-spirv-and-libdisplay-info-3.2/libdisplay-info-LICENSE": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/licenses/dxvk-wine/libdisplay-info/LICENSE",
+        "upstream/dxmt-nvapi-and-nvngx-modules-external-build-0.1-f0f9000/COPYING.LIB": "wine-build-new artifact wine-11-22-arm64-v0-7-2-alpha-8, share/licenses/dxmt/COPYING.LIB",
+        "upstream/dxmt-nvapi-and-nvngx-modules-external-build-0.1-f0f9000/nvapi-License.txt": "https://raw.githubusercontent.com/NVIDIA/nvapi/d08488fcc82eef313b0464db37d2955709691e94/License.txt"
     },
     "components": [
         {
@@ -263,6 +393,9 @@
             "notice": "notices/freetype.txt",
             "nixPackages": [
                 "freetype"
+            ],
+            "targets": [
+                "rosetta-x86_64"
             ]
         },
         {
@@ -277,6 +410,9 @@
             "basis": "upstream-declared",
             "nixPackages": [
                 "gnutls"
+            ],
+            "targets": [
+                "rosetta-x86_64"
             ]
         },
         {
@@ -291,6 +427,9 @@
             "basis": "upstream-declared",
             "nixPackages": [
                 "libiconv"
+            ],
+            "targets": [
+                "rosetta-x86_64"
             ]
         },
         {
@@ -305,6 +444,9 @@
             "basis": "upstream-declared",
             "nixPackages": [
                 "gettext"
+            ],
+            "targets": [
+                "rosetta-x86_64"
             ]
         },
         {
@@ -320,6 +462,9 @@
             "nixPackages": [
                 "libpng",
                 "libpng-apng"
+            ],
+            "targets": [
+                "rosetta-x86_64"
             ]
         },
         {
@@ -334,6 +479,9 @@
             "basis": "upstream-declared",
             "nixPackages": [
                 "zlib"
+            ],
+            "targets": [
+                "rosetta-x86_64"
             ]
         },
         {
@@ -349,6 +497,9 @@
             "notice": "notices/brotli.txt",
             "nixPackages": [
                 "brotli"
+            ],
+            "targets": [
+                "rosetta-x86_64"
             ]
         },
         {
@@ -363,6 +514,9 @@
             "basis": "upstream-declared",
             "nixPackages": [
                 "bzip2"
+            ],
+            "targets": [
+                "rosetta-x86_64"
             ]
         },
         {
@@ -379,6 +533,9 @@
             "basis": "upstream-declared",
             "nixPackages": [
                 "nettle"
+            ],
+            "targets": [
+                "rosetta-x86_64"
             ]
         },
         {
@@ -393,6 +550,9 @@
             "basis": "upstream-declared",
             "nixPackages": [
                 "libtasn1"
+            ],
+            "targets": [
+                "rosetta-x86_64"
             ]
         },
         {
@@ -409,6 +569,9 @@
             "basis": "upstream-declared",
             "nixPackages": [
                 "libidn2"
+            ],
+            "targets": [
+                "rosetta-x86_64"
             ]
         },
         {
@@ -423,6 +586,9 @@
             "basis": "upstream-declared",
             "nixPackages": [
                 "p11-kit"
+            ],
+            "targets": [
+                "rosetta-x86_64"
             ]
         },
         {
@@ -439,6 +605,9 @@
             "basis": "upstream-declared",
             "nixPackages": [
                 "libunistring"
+            ],
+            "targets": [
+                "rosetta-x86_64"
             ]
         },
         {
@@ -456,6 +625,9 @@
             "nixPackages": [
                 "gmp",
                 "gmp-with-cxx"
+            ],
+            "targets": [
+                "rosetta-x86_64"
             ]
         },
         {
@@ -471,7 +643,10 @@
             "nixPackages": [
                 "libffi"
             ],
-            "transitive": true
+            "transitive": true,
+            "targets": [
+                "rosetta-x86_64"
+            ]
         },
         {
             "name": "Zstandard",
@@ -487,7 +662,10 @@
             "nixPackages": [
                 "zstd"
             ],
-            "transitive": true
+            "transitive": true,
+            "targets": [
+                "rosetta-x86_64"
+            ]
         },
         {
             "name": "FEX",
@@ -504,6 +682,1337 @@
             "targets": [
                 "native-arm64"
             ]
+        },
+        {
+            "name": "FFmpeg",
+            "version": "8.1.3",
+            "spdx": "GPL-2.0-or-later",
+            "source": "https://github.com/FFmpeg/FFmpeg/tree/n8.1.3",
+            "files": [
+                "runtime/GPL-2.0.txt",
+                "upstream/ffmpeg-8.1.3/LICENSE.md"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "note": "Built with --enable-gpl and without --enable-version3 or --enable-nonfree. The libraries report \"GPL version 2 or later\". Read with strings in libavcodec, libavutil and libavfilter of the external artifact.",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "GStreamer",
+            "version": "1.28.8",
+            "spdx": "GPL-2.0-or-later",
+            "source": "https://github.com/GStreamer/gstreamer/tree/1.28.8",
+            "files": [
+                "runtime/GPL-2.0.txt",
+                "upstream/gstreamer-1.28.8/gstreamer-COPYING",
+                "upstream/gstreamer-1.28.8/gst-plugins-base-COPYING",
+                "upstream/gstreamer-1.28.8/gst-plugins-good-COPYING",
+                "upstream/gstreamer-1.28.8/gst-plugins-bad-COPYING",
+                "upstream/gstreamer-1.28.8/gst-plugins-ugly-COPYING",
+                "upstream/gstreamer-1.28.8/gst-libav-COPYING"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "note": "One full build with the plugin sets base, good, bad, ugly and libav. The build recipe sets -Dgpl=enabled and -Dgstreamer-full-license=GPL-2.0-or-later. The COPYING files of the subprojects hold the LGPL-2.1 text. The external build applies its own vtdec and codec-reorder patches.",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "x264",
+            "version": "0.165.3222",
+            "spdx": "GPL-2.0-or-later",
+            "source": "https://code.videolan.org/videolan/x264/-/tree/b35605ace3ddf7c1a5d67a2eb553f034aef41d55",
+            "files": [
+                "runtime/GPL-2.0.txt",
+                "upstream/x264-0.165.3222/COPYING"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "x265",
+            "version": "4.2",
+            "spdx": "GPL-2.0-or-later",
+            "source": "https://www.videolan.org/developers/x265.html",
+            "files": [
+                "runtime/GPL-2.0.txt",
+                "upstream/x265-4.2/COPYING"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "Xvid",
+            "version": "1.3.7",
+            "spdx": "GPL-2.0-or-later",
+            "source": "https://labs.xvid.com/",
+            "files": [
+                "runtime/GPL-2.0.txt",
+                "upstream/xvid-1.3.7/LICENSE"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "vid.stab",
+            "version": "1.1.2",
+            "spdx": "GPL-2.0-or-later",
+            "source": "https://github.com/georgmartius/vid.stab/tree/v1.1.2",
+            "files": [
+                "runtime/GPL-2.0.txt",
+                "upstream/vid.stab-1.1.2/LICENSE"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "libmpeg2",
+            "version": "0.5.1",
+            "spdx": "GPL-2.0-or-later",
+            "source": "https://libmpeg2.sourceforge.net/",
+            "files": [
+                "runtime/GPL-2.0.txt",
+                "upstream/libmpeg2-0.5.1/COPYING"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "a52dec",
+            "version": "0.8.0",
+            "spdx": "GPL-2.0-or-later",
+            "source": "https://liba52.sourceforge.net/",
+            "files": [
+                "runtime/GPL-2.0.txt",
+                "upstream/a52dec-0.8.0/COPYING"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "zvbi",
+            "version": "0.2.35",
+            "spdx": "LGPL-2.0-or-later AND GPL-2.0-or-later",
+            "source": "https://zapping.sourceforge.net/ZVBI",
+            "files": [
+                "runtime/GPL-2.0.txt",
+                "upstream/zvbi-0.2.35/README",
+                "upstream/zvbi-0.2.35/COPYING",
+                "upstream/zvbi-0.2.35/COPYING.LIB"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "LAME",
+            "version": "4.0",
+            "spdx": "LGPL-2.0-or-later",
+            "source": "https://lame.sourceforge.io/",
+            "files": [
+                "upstream/lame-4.0/LICENSE",
+                "upstream/lame-4.0/COPYING"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "libbluray",
+            "version": "1.3.4",
+            "spdx": "LGPL-2.1-or-later",
+            "source": "https://www.videolan.org/developers/libbluray.html",
+            "files": [
+                "runtime/LGPL-2.1.txt",
+                "upstream/libbluray-1.3.4/COPYING"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "soxr",
+            "version": "0.1.3",
+            "spdx": "LGPL-2.1-or-later",
+            "source": "https://sourceforge.net/projects/soxr/",
+            "files": [
+                "runtime/LGPL-2.1.txt",
+                "upstream/soxr-0.1.3/LICENCE"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "libass",
+            "version": "0.17.5",
+            "spdx": "ISC",
+            "source": "https://github.com/libass/libass/tree/0.17.5",
+            "files": [
+                "upstream/libass-0.17.5/COPYING"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "aom",
+            "version": "3.15.1",
+            "spdx": "BSD-2-Clause",
+            "source": "https://aomedia.googlesource.com/aom/+/refs/tags/v3.15.1",
+            "files": [
+                "runtime/BSD-2-Clause.txt",
+                "upstream/aom-3.15.1/LICENSE",
+                "upstream/aom-3.15.1/PATENTS"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "dav1d",
+            "version": "1.5.4",
+            "spdx": "BSD-2-Clause",
+            "source": "https://code.videolan.org/videolan/dav1d/-/tree/1.5.4",
+            "files": [
+                "runtime/BSD-2-Clause.txt",
+                "upstream/dav1d-1.5.4/COPYING"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "SVT-AV1",
+            "version": "4.2.0",
+            "spdx": "BSD-3-Clause-Clear AND BSD-2-Clause",
+            "source": "https://gitlab.com/AOMediaCodec/SVT-AV1/-/tree/v4.2.0",
+            "files": [
+                "runtime/BSD-2-Clause.txt",
+                "upstream/svt-av1-4.2.0/LICENSE.md",
+                "upstream/svt-av1-4.2.0/LICENSE-BSD2.md",
+                "upstream/svt-av1-4.2.0/PATENTS.md"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "libvmaf",
+            "version": "3.2.1",
+            "spdx": "BSD-2-Clause-Patent",
+            "source": "https://github.com/Netflix/vmaf/tree/v3.2.1",
+            "files": [
+                "upstream/libvmaf-3.2.1/LICENSE"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "libvpx",
+            "version": "1.15.0",
+            "spdx": "BSD-3-Clause",
+            "source": "https://github.com/webmproject/libvpx/tree/v1.15.0",
+            "files": [
+                "runtime/BSD-3-Clause.txt",
+                "upstream/libvpx-1.15.0/LICENSE",
+                "upstream/libvpx-1.15.0/PATENTS"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "OpenJPEG",
+            "version": "2.5.4",
+            "spdx": "BSD-2-Clause",
+            "source": "https://github.com/uclouvain/openjpeg/tree/v2.5.4",
+            "files": [
+                "runtime/BSD-2-Clause.txt",
+                "upstream/openjpeg-2.5.4/LICENSE"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "zimg",
+            "version": "3.0.6",
+            "spdx": "WTFPL",
+            "source": "https://github.com/sekrit-twc/zimg/tree/release-3.0.6",
+            "files": [
+                "upstream/zimg-3.0.6/COPYING"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "libmodplug",
+            "version": "0.8.9.0",
+            "spdx": "LicenseRef-Public-Domain",
+            "source": "https://modplug-xmms.sourceforge.net/",
+            "files": [
+                "upstream/libmodplug-0.8.9.0/COPYING"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "mpg123",
+            "version": "1.33.7",
+            "spdx": "LGPL-2.1-only",
+            "source": "https://www.mpg123.de/",
+            "files": [
+                "runtime/LGPL-2.1.txt",
+                "upstream/mpg123-1.33.7/COPYING"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "FLAC (libFLAC)",
+            "version": "1.5.0",
+            "spdx": "BSD-3-Clause",
+            "source": "https://github.com/xiph/flac/tree/1.5.0",
+            "files": [
+                "runtime/BSD-3-Clause.txt",
+                "upstream/flac-libflac-1.5.0/COPYING.Xiph"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "note": "The archive holds libFLAC and no FLAC command line tools.",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "libogg",
+            "version": "1.3.6",
+            "spdx": "BSD-3-Clause",
+            "source": "https://github.com/xiph/ogg/tree/v1.3.6",
+            "files": [
+                "runtime/BSD-3-Clause.txt",
+                "upstream/libogg-1.3.6/COPYING"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "libvorbis",
+            "version": "1.3.7",
+            "spdx": "BSD-3-Clause",
+            "source": "https://github.com/xiph/vorbis/tree/v1.3.7",
+            "files": [
+                "runtime/BSD-3-Clause.txt",
+                "upstream/libvorbis-1.3.7/COPYING"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "libtheora",
+            "version": "1.2.0",
+            "spdx": "BSD-3-Clause",
+            "source": "https://github.com/xiph/theora/tree/v1.2.0",
+            "files": [
+                "runtime/BSD-3-Clause.txt",
+                "upstream/libtheora-1.2.0/COPYING",
+                "upstream/libtheora-1.2.0/LICENSE"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "Opus",
+            "version": "1.6.1",
+            "spdx": "BSD-3-Clause",
+            "source": "https://github.com/xiph/opus/tree/v1.6.1",
+            "files": [
+                "runtime/BSD-3-Clause.txt",
+                "upstream/opus-1.6.1/COPYING"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "Speex",
+            "version": "1.2.1",
+            "spdx": "BSD-3-Clause",
+            "source": "https://github.com/xiph/speex/tree/Speex-1.2.1",
+            "files": [
+                "runtime/BSD-3-Clause.txt",
+                "upstream/speex-1.2.1/COPYING"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "WavPack",
+            "version": "5.9.0",
+            "spdx": "BSD-3-Clause",
+            "source": "https://github.com/dbry/WavPack/tree/5.9.0",
+            "files": [
+                "runtime/BSD-3-Clause.txt",
+                "upstream/wavpack-5.9.0/COPYING"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "libwebp",
+            "version": "1.6.0",
+            "spdx": "BSD-3-Clause",
+            "source": "https://chromium.googlesource.com/webm/libwebp/+/refs/tags/v1.6.0",
+            "files": [
+                "runtime/BSD-3-Clause.txt",
+                "upstream/libwebp-1.6.0/COPYING"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "Orc",
+            "version": "0.4.44",
+            "spdx": "BSD-2-Clause AND BSD-3-Clause",
+            "source": "https://gitlab.freedesktop.org/gstreamer/orc/-/tree/0.4.44",
+            "files": [
+                "runtime/BSD-2-Clause.txt",
+                "runtime/BSD-3-Clause.txt",
+                "upstream/orc-0.4.44/COPYING"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "Little CMS",
+            "version": "2.19.1",
+            "spdx": "MIT",
+            "source": "https://github.com/mm2/Little-CMS/tree/lcms2.19.1",
+            "files": [
+                "runtime/MIT.txt",
+                "upstream/little-cms-2.19.1/LICENSE"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "libjpeg-turbo",
+            "version": "3.2.0",
+            "spdx": "IJG AND BSD-3-Clause AND Zlib",
+            "source": "https://github.com/libjpeg-turbo/libjpeg-turbo/tree/3.2.0",
+            "files": [
+                "runtime/IJG.txt",
+                "runtime/BSD-3-Clause.txt",
+                "runtime/Zlib.txt",
+                "upstream/libjpeg-turbo-3.2.0/LICENSE.md"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "notice": "notices/libjpeg-turbo.txt",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "libpng (native-arm64)",
+            "version": "1.6.59",
+            "spdx": "libpng-2.0",
+            "source": "https://github.com/pnggroup/libpng/tree/v1.6.59",
+            "files": [
+                "runtime/libpng-2.0.txt",
+                "upstream/libpng-1.6.59/LICENSE"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "FreeType (native-arm64)",
+            "version": "2.15.0",
+            "spdx": "FTL OR GPL-2.0-only",
+            "source": "https://freetype.org/",
+            "files": [
+                "runtime/FTL.txt",
+                "runtime/GPL-2.0.txt",
+                "upstream/freetype-2.15.0/LICENSE.TXT",
+                "upstream/freetype-2.15.0/FTL.TXT",
+                "upstream/freetype-2.15.0/GPLv2.TXT"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "notice": "notices/freetype.txt",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "HarfBuzz",
+            "version": "14.4.0",
+            "spdx": "MIT",
+            "source": "https://github.com/harfbuzz/harfbuzz/tree/14.4.0",
+            "files": [
+                "runtime/MIT.txt",
+                "upstream/harfbuzz-14.4.0/COPYING"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "Graphite2",
+            "version": "1.3.15",
+            "spdx": "LGPL-2.1-or-later OR MPL-2.0 OR GPL-2.0-or-later",
+            "source": "https://github.com/silnrsi/graphite/tree/1.3.15",
+            "files": [
+                "runtime/LGPL-2.1.txt",
+                "runtime/GPL-2.0.txt",
+                "runtime/MPL-2.0.txt",
+                "upstream/graphite2-1.3.15/COPYING",
+                "upstream/graphite2-1.3.15/LICENSE"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "FriBidi",
+            "version": "1.0.16",
+            "spdx": "LGPL-2.1-or-later",
+            "source": "https://github.com/fribidi/fribidi/tree/v1.0.16",
+            "files": [
+                "runtime/LGPL-2.1.txt",
+                "upstream/fribidi-1.0.16/COPYING"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "Fontconfig",
+            "version": "2.18.3",
+            "spdx": "HPND-sell-variant",
+            "source": "https://gitlab.freedesktop.org/fontconfig/fontconfig/-/tree/2.18.3",
+            "files": [
+                "upstream/fontconfig-2.18.3/COPYING"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "Expat",
+            "version": "2.9.0",
+            "spdx": "MIT",
+            "source": "https://github.com/libexpat/libexpat",
+            "files": [
+                "runtime/MIT.txt",
+                "upstream/expat-2.9.0/COPYING"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "libxml2",
+            "version": "2.15.4",
+            "spdx": "MIT",
+            "source": "https://gitlab.gnome.org/GNOME/libxml2/-/tree/v2.15.4",
+            "files": [
+                "runtime/MIT.txt",
+                "upstream/libxml2-2.15.4/Copyright"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "GLib",
+            "version": "2.88.3",
+            "spdx": "LGPL-2.1-or-later",
+            "source": "https://gitlab.gnome.org/GNOME/glib/-/tree/2.88.3",
+            "files": [
+                "runtime/LGPL-2.1.txt",
+                "upstream/glib-2.88.3/COPYING"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "glib-networking",
+            "version": "2.90.0",
+            "spdx": "LGPL-2.1-or-later",
+            "source": "https://gitlab.gnome.org/GNOME/glib-networking/-/tree/2.90.0",
+            "files": [
+                "runtime/LGPL-2.1.txt",
+                "upstream/glib-networking-2.90.0/COPYING",
+                "upstream/glib-networking-2.90.0/LICENSE_EXCEPTION"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "note": "LICENSE_EXCEPTION allows linking with OpenSSL.",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "libproxy",
+            "version": "0.5.12",
+            "spdx": "LGPL-2.1-or-later",
+            "source": "https://github.com/libproxy/libproxy/tree/0.5.12",
+            "files": [
+                "runtime/LGPL-2.1.txt",
+                "upstream/libproxy-0.5.12/COPYING"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "PCRE2",
+            "version": "10.48",
+            "spdx": "BSD-3-Clause WITH PCRE2-exception",
+            "source": "https://github.com/PCRE2Project/pcre2/tree/pcre2-10.48",
+            "files": [
+                "runtime/BSD-3-Clause.txt",
+                "upstream/pcre2-10.48/LICENCE.md",
+                "upstream/pcre2-10.48/COPYING"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "cairo",
+            "version": "1.18.4",
+            "spdx": "LGPL-2.1-only OR MPL-1.1",
+            "source": "https://gitlab.freedesktop.org/cairo/cairo/-/tree/1.18.4",
+            "files": [
+                "runtime/LGPL-2.1.txt",
+                "upstream/cairo-1.18.4/COPYING",
+                "upstream/cairo-1.18.4/COPYING-LGPL-2.1",
+                "upstream/cairo-1.18.4/COPYING-MPL-1.1"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "pixman",
+            "version": "0.46.0",
+            "spdx": "MIT",
+            "source": "https://gitlab.freedesktop.org/pixman/pixman/-/tree/pixman-0.46.0",
+            "files": [
+                "runtime/MIT.txt",
+                "upstream/pixman-0.46.0/COPYING"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "Pango",
+            "version": "1.58.2",
+            "spdx": "LGPL-2.0-or-later",
+            "source": "https://gitlab.gnome.org/GNOME/pango/-/tree/1.58.2",
+            "files": [
+                "upstream/pango-1.58.2/COPYING"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "gdk-pixbuf",
+            "version": "2.44.8",
+            "spdx": "LGPL-2.1-or-later",
+            "source": "https://gitlab.gnome.org/GNOME/gdk-pixbuf/-/tree/2.44.8",
+            "files": [
+                "runtime/LGPL-2.1.txt",
+                "upstream/gdk-pixbuf-2.44.8/COPYING"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "librsvg",
+            "version": "2.58.5",
+            "spdx": "LGPL-2.1-or-later",
+            "source": "https://gitlab.gnome.org/GNOME/librsvg/-/tree/2.58.5",
+            "files": [
+                "runtime/LGPL-2.1.txt",
+                "upstream/librsvg-2.58.5/COPYING.LIB"
+            ],
+            "status": "unverified",
+            "basis": "upstream-declared",
+            "note": "librsvg 2.58 links Rust crates statically. Their versions and licenses are not inventoried.",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "ICU",
+            "version": "78.3",
+            "spdx": "Unicode-3.0",
+            "source": "https://github.com/unicode-org/icu/tree/release-78.3",
+            "files": [
+                "upstream/icu-78.3/LICENSE"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "SDL",
+            "version": "2.32.10",
+            "spdx": "Zlib",
+            "source": "https://github.com/libsdl-org/SDL/tree/release-2.32.10",
+            "files": [
+                "runtime/Zlib.txt",
+                "upstream/sdl-2.32.10/LICENSE.txt"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "D-Bus",
+            "version": "1.16.2",
+            "spdx": "AFL-2.1 OR GPL-2.0-or-later",
+            "source": "https://gitlab.freedesktop.org/dbus/dbus/-/tree/dbus-1.16.2",
+            "files": [
+                "runtime/GPL-2.0.txt",
+                "upstream/d-bus-1.16.2/COPYING",
+                "upstream/d-bus-1.16.2/AFL-2.1.txt",
+                "upstream/d-bus-1.16.2/GPL-2.0-or-later.txt",
+                "upstream/d-bus-1.16.2/BSD-3-Clause.txt",
+                "upstream/d-bus-1.16.2/MIT.txt"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "GnuTLS (native-arm64)",
+            "version": "3.8.13",
+            "spdx": "LGPL-2.1-or-later",
+            "source": "https://gitlab.com/gnutls/gnutls/-/tree/3.8.13",
+            "files": [
+                "runtime/LGPL-2.1.txt",
+                "upstream/gnutls-3.8.13/COPYING.LESSERv2"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "Nettle (native-arm64)",
+            "version": "3.10.2",
+            "spdx": "GPL-2.0-or-later OR LGPL-3.0-or-later",
+            "source": "https://www.lysator.liu.se/~nisse/nettle/",
+            "files": [
+                "runtime/GPL-2.0.txt",
+                "runtime/LGPL-3.0.txt",
+                "runtime/GPL-3.0.txt",
+                "upstream/nettle-3.10.2/COPYINGv2",
+                "upstream/nettle-3.10.2/COPYING.LESSERv3",
+                "upstream/nettle-3.10.2/COPYINGv3"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "GMP (native-arm64)",
+            "version": "6.3.0",
+            "spdx": "GPL-2.0-or-later OR LGPL-3.0-or-later",
+            "source": "https://gmplib.org/",
+            "files": [
+                "runtime/GPL-2.0.txt",
+                "runtime/LGPL-3.0.txt",
+                "runtime/GPL-3.0.txt",
+                "upstream/gmp-6.3.0/COPYINGv2",
+                "upstream/gmp-6.3.0/COPYING.LESSERv3",
+                "upstream/gmp-6.3.0/COPYINGv3"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "libidn2 (native-arm64)",
+            "version": "2.3.8",
+            "spdx": "(GPL-2.0-or-later OR LGPL-3.0-or-later) AND Unicode-DFS-2016",
+            "source": "https://www.gnu.org/software/libidn/",
+            "files": [
+                "runtime/GPL-2.0.txt",
+                "runtime/LGPL-3.0.txt",
+                "runtime/GPL-3.0.txt",
+                "runtime/Unicode-DFS-2016.txt",
+                "upstream/libidn2-2.3.8/COPYING",
+                "upstream/libidn2-2.3.8/COPYINGv2",
+                "upstream/libidn2-2.3.8/COPYING.LESSERv3",
+                "upstream/libidn2-2.3.8/COPYING.unicode"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "libtasn1 (native-arm64)",
+            "version": "4.21.0",
+            "spdx": "LGPL-2.1-or-later",
+            "source": "https://www.gnu.org/software/libtasn1/",
+            "files": [
+                "runtime/LGPL-2.1.txt",
+                "upstream/libtasn1-4.21.0/COPYING.LESSERv2"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "libunistring (native-arm64)",
+            "version": "1.5",
+            "spdx": "GPL-2.0-or-later OR LGPL-3.0-or-later",
+            "source": "https://www.gnu.org/software/libunistring/",
+            "files": [
+                "runtime/GPL-2.0.txt",
+                "runtime/LGPL-3.0.txt",
+                "runtime/GPL-3.0.txt",
+                "upstream/libunistring-1.5/COPYING",
+                "upstream/libunistring-1.5/COPYING.LIB"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "p11-kit (native-arm64)",
+            "version": "0.26.5",
+            "spdx": "BSD-3-Clause",
+            "source": "https://github.com/p11-glue/p11-kit/tree/0.26.5",
+            "files": [
+                "runtime/BSD-3-Clause.txt",
+                "upstream/p11-kit-0.26.5/COPYING"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "GNU gettext libintl (native-arm64)",
+            "version": "1.0",
+            "spdx": "LGPL-2.1-or-later",
+            "source": "https://www.gnu.org/software/gettext/",
+            "files": [
+                "runtime/LGPL-2.1.txt",
+                "upstream/gnu-gettext-libintl-1.0/COPYING",
+                "upstream/gnu-gettext-libintl-1.0/COPYING.LIB"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "GNU libiconv (native-arm64)",
+            "version": "1.19",
+            "spdx": "LGPL-2.1-or-later",
+            "source": "https://www.gnu.org/software/libiconv/",
+            "files": [
+                "runtime/LGPL-2.1.txt",
+                "upstream/gnu-libiconv-1.19/COPYING.LIB"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "libffi (native-arm64)",
+            "version": "3.4.8",
+            "spdx": "MIT",
+            "source": "https://github.com/libffi/libffi/tree/v3.4.8",
+            "files": [
+                "runtime/MIT.txt",
+                "upstream/libffi-3.4.8/LICENSE"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "Brotli (native-arm64)",
+            "version": "1.2.1",
+            "spdx": "MIT",
+            "source": "https://github.com/google/brotli/tree/v1.2.1",
+            "files": [
+                "runtime/MIT.txt",
+                "upstream/brotli-1.2.1/LICENSE"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "bzip2 (native-arm64)",
+            "version": "1.0.8",
+            "spdx": "bzip2-1.0.6",
+            "source": "https://sourceware.org/bzip2/",
+            "files": [
+                "runtime/bzip2-1.0.6.txt",
+                "upstream/bzip2-1.0.8/LICENSE"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "zlib (native-arm64)",
+            "version": "1.3.2",
+            "spdx": "Zlib",
+            "source": "https://github.com/madler/zlib/tree/v1.3.2",
+            "files": [
+                "runtime/Zlib.txt",
+                "upstream/zlib-1.3.2/LICENSE"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "Zstandard (native-arm64)",
+            "version": "1.5.7",
+            "spdx": "BSD-3-Clause OR GPL-2.0-only",
+            "source": "https://github.com/facebook/zstd/tree/v1.5.7",
+            "files": [
+                "runtime/BSD-3-Clause.txt",
+                "runtime/GPL-2.0.txt",
+                "upstream/zstandard-1.5.7/LICENSE",
+                "upstream/zstandard-1.5.7/COPYING"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "XZ Utils (liblzma)",
+            "version": "5.8.4",
+            "spdx": "0BSD",
+            "source": "https://github.com/tukaani-project/xz/tree/v5.8.4",
+            "files": [
+                "upstream/xz-utils-liblzma-5.8.4/COPYING",
+                "upstream/xz-utils-liblzma-5.8.4/COPYING.0BSD"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "GNU libltdl",
+            "version": "2.6.2",
+            "spdx": "LGPL-2.1-or-later WITH Libtool-exception",
+            "source": "https://www.gnu.org/software/libtool/",
+            "files": [
+                "runtime/LGPL-2.1.txt",
+                "upstream/gnu-libltdl-2.6.2/COPYING",
+                "upstream/gnu-libltdl-2.6.2/libltdl-COPYING.LIB"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "unixODBC",
+            "version": "2.3.14",
+            "spdx": "LGPL-2.1-or-later",
+            "source": "https://www.unixodbc.org/",
+            "files": [
+                "runtime/LGPL-2.1.txt",
+                "upstream/unixodbc-2.3.14/COPYING"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "MIT Kerberos",
+            "version": "1.22.2",
+            "spdx": "MIT AND BSD-2-Clause AND BSD-3-Clause AND ISC AND OLDAP-2.8",
+            "source": "https://web.mit.edu/kerberos/",
+            "files": [
+                "runtime/MIT.txt",
+                "runtime/BSD-2-Clause.txt",
+                "runtime/BSD-3-Clause.txt",
+                "runtime/OLDAP-2.8.txt",
+                "upstream/mit-kerberos-1.22.2/NOTICE"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "e2fsprogs libcom_err",
+            "version": "1.47.4",
+            "spdx": "LicenseRef-MIT-SIPB AND BSD-3-Clause",
+            "source": "https://github.com/tytso/e2fsprogs/tree/v1.47.4",
+            "files": [
+                "runtime/BSD-3-Clause.txt",
+                "upstream/e2fsprogs-libcom-err-1.47.4/LICENSE-MIT-SIPB",
+                "upstream/e2fsprogs-libcom-err-1.47.4/LICENSE-com_right"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "OpenSSL (libcrypto)",
+            "version": "3.6.5",
+            "spdx": "Apache-2.0",
+            "source": "https://github.com/openssl/openssl/tree/openssl-3.6.5",
+            "files": [
+                "runtime/Apache-2.0.txt",
+                "upstream/openssl-libcrypto-3.6.5/LICENSE.txt"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "libX11",
+            "version": "1.8.12",
+            "spdx": "X11 AND MIT",
+            "source": "https://gitlab.freedesktop.org/xorg/lib/libx11",
+            "files": [
+                "runtime/MIT.txt",
+                "upstream/libx11-1.8.12/COPYING"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "libXau",
+            "version": "1.0.12",
+            "spdx": "X11",
+            "source": "https://gitlab.freedesktop.org/xorg/lib/libxau",
+            "files": [
+                "upstream/libxau-1.0.12/COPYING"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "libXdmcp",
+            "version": "1.1.5",
+            "spdx": "X11",
+            "source": "https://gitlab.freedesktop.org/xorg/lib/libxdmcp",
+            "files": [
+                "upstream/libxdmcp-1.1.5/COPYING"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "libxcb",
+            "version": "1.17.0",
+            "spdx": "X11",
+            "source": "https://gitlab.freedesktop.org/xorg/lib/libxcb",
+            "files": [
+                "upstream/libxcb-1.17.0/COPYING"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "Vulkan-Loader",
+            "version": "1.4.363.0",
+            "spdx": "Apache-2.0",
+            "source": "https://github.com/KhronosGroup/Vulkan-Loader/tree/vulkan-sdk-1.4.363.0",
+            "files": [
+                "runtime/Apache-2.0.txt",
+                "upstream/vulkan-loader-1.4.363.0/LICENSE.txt"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "SPIRV-Tools",
+            "version": "1.4.363.0",
+            "spdx": "Apache-2.0",
+            "source": "https://github.com/KhronosGroup/SPIRV-Tools/tree/vulkan-sdk-1.4.363.0",
+            "files": [
+                "runtime/Apache-2.0.txt",
+                "upstream/spirv-tools-1.4.363.0/LICENSE"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "Mesa (KosmicKrisp and Zink)",
+            "version": "26.3.0-devel",
+            "spdx": "MIT AND Apache-2.0 AND BSL-1.0 AND SGI-B-2.0",
+            "source": "https://gitlab.freedesktop.org/mesa/mesa",
+            "files": [
+                "runtime/MIT.txt",
+                "runtime/Apache-2.0.txt",
+                "runtime/SGI-B-2.0.txt",
+                "upstream/mesa-kosmickrisp-and-zink-26.3.0-devel/license.rst",
+                "upstream/mesa-kosmickrisp-and-zink-26.3.0-devel/licenses-MIT",
+                "upstream/mesa-kosmickrisp-and-zink-26.3.0-devel/licenses-Apache-2.0",
+                "upstream/mesa-kosmickrisp-and-zink-26.3.0-devel/licenses-BSL-1.0",
+                "upstream/mesa-kosmickrisp-and-zink-26.3.0-devel/licenses-SGI-B-2.0",
+                "upstream/mesa-kosmickrisp-and-zink-26.3.0-devel/licenses-GPL-1.0-or-later",
+                "upstream/mesa-kosmickrisp-and-zink-26.3.0-devel/licenses-GPL-2.0-only",
+                "upstream/mesa-kosmickrisp-and-zink-26.3.0-devel/licenses-exceptions-Linux-Syscall-Note"
+            ],
+            "status": "unverified",
+            "basis": "upstream-declared",
+            "note": "The artifact does not name the Mesa commit. The build repository pins a development commit and applies further patches. Which files with other licenses the binaries contain is not verified.",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "DXVK (d3d8 and d3d9)",
+            "version": "3.2",
+            "spdx": "Zlib AND GPL-3.0-only",
+            "source": "https://github.com/doitsujin/dxvk/tree/v3.2",
+            "files": [
+                "runtime/Zlib.txt",
+                "runtime/GPL-3.0.txt",
+                "upstream/dxvk-d3d8-and-d3d9-3.2/LICENSE"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "note": "The upstream license is Zlib. The build applies local patches and a compatibility patch from https://github.com/WoWSilicon/WoWSilicon (tag Preview3.3.0), which is GPL-3.0.",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "DXVK vendored dxbc-spirv and libdisplay-info",
+            "version": "3.2",
+            "spdx": "MIT",
+            "source": "https://github.com/doitsujin/dxvk/tree/v3.2/subprojects",
+            "files": [
+                "runtime/MIT.txt",
+                "upstream/dxvk-vendored-dxbc-spirv-and-libdisplay-info-3.2/dxbc-spirv-LICENSE",
+                "upstream/dxvk-vendored-dxbc-spirv-and-libdisplay-info-3.2/libdisplay-info-LICENSE"
+            ],
+            "status": "verified",
+            "basis": "upstream-declared",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "DXMT NVAPI and NVNGX modules (external build)",
+            "version": "0.1-f0f9000",
+            "spdx": "LGPL-2.1-or-later AND MIT",
+            "source": "https://github.com/3Shain/dxmt/tree/f0f9000034f5c67d20798784df0cf53d9db6976d",
+            "files": [
+                "runtime/LGPL-2.1.txt",
+                "runtime/MIT.txt",
+                "upstream/dxmt-nvapi-and-nvngx-modules-external-build-0.1-f0f9000/COPYING.LIB",
+                "upstream/dxmt-nvapi-and-nvngx-modules-external-build-0.1-f0f9000/nvapi-License.txt"
+            ],
+            "status": "unverified",
+            "basis": "upstream-declared",
+            "note": "nvapi64.dll and nvngx.dll come from the external DXMT build. This project replaces the other DXMT modules. The DXMT commit is the one that the build recipe names. It is not read from the binaries. The NVAPI headers are MIT, per the pinned submodule.",
+            "targets": [
+                "native-arm64"
+            ]
+        },
+        {
+            "name": "llvm-mingw runtime in the Windows modules (external build)",
+            "version": "20260616",
+            "spdx": "Apache-2.0 WITH LLVM-exception AND ZPL-2.1 AND MIT",
+            "source": "https://github.com/mstorsjo/llvm-mingw/releases/tag/20260616",
+            "files": [
+                "runtime/Apache-2.0.txt",
+                "runtime/LLVM-exception.txt",
+                "runtime/ZPL-2.1.txt",
+                "runtime/MinGW-w64-runtime.txt",
+                "runtime/winpthreads.txt"
+            ],
+            "status": "unverified",
+            "basis": "upstream-declared",
+            "notice": "notices/llvm-mingw.txt",
+            "targets": [
+                "native-arm64"
+            ]
         }
     ],
     "excluded": [
@@ -513,7 +2022,7 @@
         },
         {
             "name": "NVIDIA nvapi (DXMT external/nvapi)",
-            "reason": "The DXMT option enable_nvapi is off by default (meson.options). src/meson.build adds src/nvapi only when it is on. The release build passes no such option."
+            "reason": "The DXMT option enable_nvapi is off by default (meson.options). src/meson.build adds src/nvapi only when it is on. The release build passes no such option. The external native-arm64 build ships its own NVAPI module, which has a separate entry."
         }
     ]
 }

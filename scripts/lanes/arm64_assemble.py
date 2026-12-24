@@ -16,11 +16,11 @@ import shutil
 from collections.abc import Iterable
 from pathlib import Path, PurePosixPath
 
-from scripts.build_common import ROOT, WINE_BUILD_NEW_REPOSITORY, clear_dos_stub
+from scripts.build_common import NATIVE_ARM64_TARGET, ROOT, clear_dos_stub
 from scripts.lib.artifact import sha256
 from scripts.lib.console import info
 from scripts.lock.model import BinaryPatch, Interface
-from scripts.release.licenses import EXTERNAL_NOTICE_FILES
+from scripts.release.licenses import generate
 
 _WINDOWS_DRIVE = re.compile(r"^[A-Za-z]:")
 
@@ -28,11 +28,6 @@ _WINDOWS_DRIVE = re.compile(r"^[A-Za-z]:")
 # Dock with the bundle folder name, so the rename makes the Dock show the game name.
 UPSTREAM_LOADER_BUNDLE = "wine.app"
 LOADER_BUNDLE = "Arknights.app"
-
-# The top-level notices the runtime archive carries in addition to the upstream
-# `Licenses/external/` directory copied from `wine/share/licenses`.
-# `EXTERNAL_NOTICE_FILES` is the same set the release verifier checks, so the
-# assembled archive and the verifier agree on the shipped notices.
 
 
 class AssemblyError(RuntimeError):
@@ -124,59 +119,13 @@ def _rename_loader_bundle(wine: Path) -> None:
             path.symlink_to(retargeted)
 
 
-_NOTICE_DESCRIPTIONS = {
-    "Wine-LGPL-2.1.txt": "Wine, LGPL-2.1-or-later.",
-    "DXMT-LGPL-2.1.txt": "DXMT, LGPL-2.1-or-later.",
-    "runtime/MIT.txt": "FEX, MIT.",
-    "runtime/Apache-2.0.txt": "MoltenVK, Apache-2.0.",
-}
-
-
-def _render_notice() -> str:
-    lines = [
-        "# Third-party notices",
-        "",
-        "This archive repackages the external native-arm64 Wine runtime from",
-        f"[wine-build-new]({WINE_BUILD_NEW_REPOSITORY}).",
-        "",
-        "The `Licenses/external/` directory preserves the upstream `wine/share/licenses`",
-        "tree, which records the Wine, FEX, and Mesa notices shipped by the external build.",
-        "",
-        "The runtime adds these notices:",
-        "",
-    ]
-    lines += [
-        f"- `Licenses/{filename}` — {_NOTICE_DESCRIPTIONS[filename]}"
-        for filename in EXTERNAL_NOTICE_FILES
-    ]
-    lines += [
-        "",
-        "The source archive of the same release contains the Wine, FEX, and DXMT patches of",
-        "this project, `docs/arm/README.md`, and `runtime.lock.json`, which names the upstream",
-        "commits. It does not contain the upstream sources, the build scripts, or the further",
-        "patches that the external build applies.",
-        "",
-    ]
-    return "\n".join(lines)
-
-
 def _write_notices(archive_root: Path, wine_root: Path) -> None:
-    licenses = archive_root / "Licenses"
-    if licenses.exists() or (archive_root / "NOTICE.md").exists():
-        raise AssemblyError(f"notice output already exists below {archive_root}")
-
-    external = licenses / "external"
-    source_licenses = wine_root / "share" / "licenses"
-    if source_licenses.is_dir():
-        shutil.copytree(source_licenses, external, symlinks=True)
-    else:
-        external.mkdir(parents=True)
-
-    for filename in EXTERNAL_NOTICE_FILES:
-        source = ROOT / "LICENSES" / filename
-        _copy_file(source, licenses / filename)
-
-    (archive_root / "NOTICE.md").write_text(_render_notice(), encoding="utf-8")
+    generate(ROOT, archive_root, target=NATIVE_ARM64_TARGET)
+    external = archive_root / "Licenses" / "external"
+    source_licenses = _require_directory(
+        wine_root / "share" / "licenses", "external license directory"
+    )
+    shutil.copytree(source_licenses, external, symlinks=True)
 
 
 def assemble(

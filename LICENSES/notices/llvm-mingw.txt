@@ -1,0 +1,7 @@
+llvm-mingw runtime (external native-arm64 build)
+Source: https://github.com/mstorsjo/llvm-mingw
+
+The external build compiles the Windows modules of Wine, DXVK, and Mesa with llvm-mingw.
+These modules can contain parts of compiler-rt, libc++, and libunwind (Apache-2.0 WITH LLVM-exception),
+the mingw-w64 runtime (ZPL-2.1), and winpthreads (MIT). The version is the one that the build recipe
+pins. Which parts the binaries contain is not verified.
