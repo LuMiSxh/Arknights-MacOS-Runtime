@@ -8,16 +8,16 @@ release `provenance.json`.
 
 import json
 import re
+import tomllib
 from pathlib import Path
 from typing import Any
 
 from scripts.lanes import Target
 from scripts.lib.artifact import sha256
-from scripts.lock.model import ARCHIVE_SCHEMA_VERSION, LockError
+from scripts.lock.model import ARCHIVE_SCHEMA_VERSION, LOCK_NAME, LockError
 from scripts.lock.parse import load_lock
 from scripts.release.fingerprint import lane_fingerprint
 
-LOCK_FILE_NAME = "runtime.lock.json"
 COMMIT_PATTERN = re.compile(r"^[0-9a-f]{40}$")
 
 
@@ -27,19 +27,19 @@ class ProvenanceInputError(ValueError):
 
 def runtime_lock_provenance(repository_root: Path, target: str) -> dict[str, Any]:
     """Return the `runtimeLock` entry that every release lane records."""
-    lock_path = repository_root / LOCK_FILE_NAME
+    lock_path = repository_root / LOCK_NAME
     if lock_path.is_symlink() or not lock_path.is_file():
         raise ProvenanceInputError(f"runtime lock is not a regular file: {lock_path}")
     try:
         lane = load_lock(lock_path, repository_root=repository_root).lane(target)
-        document = json.loads(lock_path.read_text(encoding="utf-8"))
+        document = tomllib.loads(lock_path.read_text(encoding="utf-8"))
         fingerprint = lane_fingerprint(repository_root, lane.name)
     except (LockError, OSError, ValueError) as error:
         raise ProvenanceInputError(
             f"runtime lock validation failed: {error}"
         ) from error
     return {
-        "path": LOCK_FILE_NAME,
+        "path": LOCK_NAME,
         "sha256": sha256(lock_path),
         "laneInputSha256": fingerprint,
         "contents": _lane_contents(document, lane.name),
@@ -54,7 +54,6 @@ def _lane_contents(document: dict[str, Any], target: str) -> dict[str, Any]:
         "target": target,
         "buildMode": lane["build"],
         "deploymentTarget": lane["minimumMacOS"],
-        "features": lane["interface"]["features"],
         "interface": lane["interface"],
         "patches": [
             {

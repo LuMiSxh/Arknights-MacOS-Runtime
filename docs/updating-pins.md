@@ -1,6 +1,6 @@
 # Updating pins
 
-[`runtime.lock.json`](../runtime.lock.json) pins four upstream inputs for `rosetta-x86_64`: Wine, DXMT, the base archive, and nixpkgs. `native-arm64` pins a catalog release plus its own Wine, FEX, and DXMT sources. `just pins update` moves the first four and rewrites every mention of a pin in the repository. `--only wine-arm64` moves the catalog release. [Releasing](releasing.md) covers the step after.
+[`runtime.lock.toml`](../runtime.lock.toml) pins four upstream inputs for `rosetta-x86_64`: Wine, DXMT, the base archive, and nixpkgs. `native-arm64` pins a catalog release plus its own Wine, FEX, and DXMT sources. `just pins update` moves the first four and rewrites every mention of a pin in the repository. `--only wine-arm64` moves the catalog release. [Releasing](releasing.md) covers the step after.
 
 ## Current pins
 
@@ -47,7 +47,7 @@ When a patch fails, the command keeps the old pin of that component and prints t
 1. Run `just check`. It runs the lock validation and the license check.
 2. Review the gates in the [patch registry](patch-registry.md) for the new commits.
 3. Review the Wine and DXMT license statements when the upstream license can change.
-4. Update the MoltenVK and Wine Gecko entries in `lanes.rosetta-x86_64.base.provenance` by hand when the new base archive changes them.
+4. Update the MoltenVK and Wine Gecko entries in `lanes.rosetta-x86_64.base.provenance` by hand when the new base archive changes them. For MoltenVK, update `commit` and `version`, and the matching entry in `LICENSES/index.toml`.
 5. Dispatch the release workflow, then update the client pin in the client repository.
 
 ## Pin mentions

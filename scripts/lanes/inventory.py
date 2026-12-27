@@ -5,7 +5,7 @@
 from collections.abc import Sequence
 from pathlib import Path
 
-from scripts.lock.model import Lane
+from scripts.lock.model import LOCK_NAME, Lane
 
 HEADER = "component\trole\tsource"
 ROLES = {
@@ -14,7 +14,7 @@ ROLES = {
     "fex": "x86 emulation in the external Wine tree",
 }
 MOLTENVK_SOURCE = (
-    "runtime.lock.json:baseArtifact "
+    f"{LOCK_NAME}:baseArtifact "
     "(SHA-256-pinned third-party base archive; not built from source)"
 )
 
@@ -46,7 +46,7 @@ def write_inventory(
             source = f"external catalog artifact {artifact.release}"
             label = "FEX"
         else:
-            source = f"runtime.lock.json:sources.{name}"
+            source = f"{LOCK_NAME}:sources.{name}"
             label = "WineCX/Wine" if name == "wine" else name.upper()
         rows.append(f"{label}\t{role}\t{source}")
     if lane.base is not None:

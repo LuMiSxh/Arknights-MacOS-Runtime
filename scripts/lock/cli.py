@@ -9,7 +9,7 @@ from typing import Annotated
 import typer
 
 from scripts.lib.console import error, make_app, run_app, success
-from scripts.lock.model import LockError
+from scripts.lock.model import LOCK_NAME, LockError
 from scripts.lock.parse import load_lock
 from scripts.lock.sources import BUILD_ROOT, fetch_base, prepare
 
@@ -26,7 +26,7 @@ def cmd_validate(
     except (LockError, OSError) as caught:
         error(str(caught))
         raise typer.Exit(1) from caught
-    success(f"Validated runtime.lock.json for the {lane.name} target")
+    success(f"Validated {LOCK_NAME} for the {lane.name} target")
 
 
 @app.command("llvm-mingw")

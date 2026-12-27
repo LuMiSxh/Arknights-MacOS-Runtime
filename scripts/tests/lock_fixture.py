@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: MPL-2.0
 
-"""Valid schema 4 runtime locks for tests. Each test supplies its own patch registry."""
+"""Valid runtime locks for tests. Each test supplies its own patch registry."""
 
 from typing import Any
+
+import tomlkit
 
 DEFAULT_LANE = "rosetta-x86_64"
 EXTERNAL_LANE = "native-arm64"
@@ -22,18 +24,8 @@ def _interface() -> dict[str, Any]:
     return {
         "executables": ["bin/wine64", "bin/wineserver"],
         "requiredFiles": ["lib/wine/x86_64-unix/winemac.so"],
-        "macDriver": "lib/wine/x86_64-unix/winemac.so",
         "launcher": {"path": "bin/Arknights", "target": "wine64"},
-        "dxmt": {
-            "payloadDirectory": "DXMT",
-            "destinations": {"x64": "system32"},
-            "libraries": ["d3d11.dll"],
-        },
-        "features": {
-            "hardwareCursor": True,
-            "metalFXSpatialUpscaling": True,
-            "nativeFullscreenSpace": True,
-        },
+        "dxmtLibraries": ["d3d11.dll"],
     }
 
 
@@ -50,7 +42,6 @@ def patch_entry(
         "id": patch_id,
         "component": component,
         "number": number,
-        "gate": None,
         "default": True,
         "files": {lane: {"path": path, "sha256": sha256}},
     }
@@ -59,7 +50,6 @@ def patch_entry(
 def synthetic_lock(patches: list[dict[str, Any]]) -> dict[str, Any]:
     """Return a valid lock with fixed pins and the given patch registry."""
     return {
-        "schemaVersion": 4,
         "shared": {
             "toolchain": {
                 "llvmMingw": {
@@ -83,7 +73,7 @@ def synthetic_lock(patches: list[dict[str, Any]]) -> dict[str, Any]:
                     "sha256": "c" * 64,
                     "recipe": _source("recipe", "d"),
                     "provenance": {
-                        "moltenvk": _source("moltenvk", "e"),
+                        "moltenvk": _source("moltenvk", "e", "1.4.2"),
                         "wineGecko": _source("wine-gecko", "f"),
                     },
                 },
@@ -117,3 +107,8 @@ def synthetic_lock(patches: list[dict[str, Any]]) -> dict[str, Any]:
             }
         },
     }
+
+
+def lock_text(document: dict[str, Any]) -> str:
+    """Return the TOML text of a fixture document, such as a lock."""
+    return tomlkit.dumps(document)

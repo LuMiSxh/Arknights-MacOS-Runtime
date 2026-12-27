@@ -33,7 +33,7 @@ from scripts.lanes import ROSETTA_X86_64_TARGET, Target, inventory_name
 from scripts.lanes.dxmt import build_dxmt
 from scripts.lanes.inventory import write_inventory
 from scripts.lanes.package import package_runtime
-from scripts.lock.model import Lock
+from scripts.lock.model import LOCK_NAME, STAGED_DXMT, Lock
 from scripts.lock.parse import load_lock
 from scripts.lock.sources import BUILD_ROOT, fetch_base, prepare
 from scripts.release.licenses import generate
@@ -46,7 +46,7 @@ TARGET = Target(
     pe_compiler="x86_64-w64-mingw32",
 )
 
-# Every Wine file that a patch in runtime.lock.json changes.
+# Every Wine file that a patch in runtime.lock.toml changes.
 WINE_OVERLAY_ARTIFACTS = (
     "lib/wine/x86_64-unix/winecoreaudio.so",
     "lib/wine/x86_64-windows/ntdll.dll",
@@ -63,7 +63,7 @@ WINE_OVERLAY_ARTIFACTS = (
 # Repository paths that the corresponding-source archive carries besides the sources.
 SOURCE_REPOSITORY_MEMBERS = (
     "patches",
-    "runtime.lock.json",
+    LOCK_NAME,
     "docs/patch-registry.md",
     "docs/legal",
     "LICENSE",
@@ -223,7 +223,7 @@ def build_dxmt_x86_64(
     )
     for library in ("d3d10core.dll", "d3d11.dll", "dxgi.dll", "winemetal.dll"):
         shutil.copy2(
-            install / "x86_64-windows" / library, candidate / "DXMT/x64" / library
+            install / "x86_64-windows" / library, candidate / STAGED_DXMT / library
         )
     shutil.copy2(
         install / "x86_64-windows/winemetal.dll",
@@ -235,7 +235,7 @@ def build_dxmt_x86_64(
     )
     adhoc_sign(builder, candidate / "Wine/lib/wine/x86_64-unix/winemetal.so")
     for library in ("d3d10core.dll", "d3d11.dll", "dxgi.dll"):
-        clear_dos_stub(candidate / "DXMT/x64" / library)
+        clear_dos_stub(candidate / STAGED_DXMT / library)
 
 
 def prepare_base(root: Path, *, clean_release: bool) -> Path:
@@ -357,7 +357,7 @@ def build_runtime(
     install_runtime(builder, root, candidate, wine_build, clean_release=release)
     libraries = bundle_nix_libraries(builder, candidate, outputs) if release else []
     llvm = llvm_native_tree(builder, nixpkgs, root)
-    (candidate / "DXMT/x64").mkdir(parents=True, exist_ok=True)
+    (candidate / STAGED_DXMT).mkdir(parents=True, exist_ok=True)
     build_dxmt_x86_64(
         builder,
         lane.minimum_macos,

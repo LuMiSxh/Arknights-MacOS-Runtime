@@ -38,7 +38,7 @@ The direct Nix inputs are FreeType, GnuTLS, libpng, zlib, Brotli, bzip2, Nettle,
 
 > [!WARNING]
 > The release does not contain the source of the Nix libraries.
-> The `native-arm64` release does not contain the complete corresponding source of Wine and DXMT. Its source archive contains only the patches of this project, `runtime.lock.json`, and `docs/arm/README.md`. The external build applies further patches that the release does not contain.
+> The `native-arm64` release does not contain the complete corresponding source of Wine and DXMT. Its source archive contains only the patches of this project, `runtime.lock.toml`, and `docs/arm/README.md`. The external build applies further patches that the release does not contain.
 > The `native-arm64` release does not contain the complete corresponding source of FFmpeg, GStreamer, x264, x265, or the other GPL and LGPL components of the external build. It also does not contain their build recipes and patches.
 > The copyright and license inventory of the `native-arm64` components is not complete for code that is linked into another binary, such as the Rust crates of librsvg and the third-party code of FEX.
 
@@ -155,8 +155,8 @@ The license files are in [`LICENSES/upstream/`](../../LICENSES/upstream/) and [`
 
 ## License files in the archive
 
-- `LICENSES/index.json` lists every component with its version, SPDX identifier, source, license files, optional notice, and status (`verified` or `unverified`). A component can name the targets that ship it.
-- `scripts/release/licenses.py` validates the index against `runtime.lock.json`, the build script, and the generated inventory. Run `uv run --locked --no-dev -m scripts release licenses generate --check`.
+- `LICENSES/index.toml` lists every component with its version, SPDX identifier, source, license files, optional notice, and status (`verified` or `unverified`). A component can name the targets that ship it.
+- `scripts/release/licenses.py` validates the index against `runtime.lock.toml`, the build script, and the generated inventory. Run `uv run --locked --no-dev -m scripts release licenses generate --check`.
 - Each clean build puts `Licenses/` (with `index.json`) and `NOTICE.md` at the root of the runtime archive. The release check fails when the payload is missing. `native-arm64` lists Wine, DXMT, FEX, and the external build components, but not MoltenVK and not the Nix closure.
 - The ARM64 archive keeps the upstream `share/licenses` directory of the external build as `Licenses/external/`.
 

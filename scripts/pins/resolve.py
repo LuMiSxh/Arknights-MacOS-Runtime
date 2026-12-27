@@ -26,9 +26,9 @@ import re
 import subprocess
 import tempfile
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from scripts.build_common import NATIVE_ARM64_TARGET
 from scripts.lanes.arm64_external import (
@@ -43,6 +43,9 @@ from scripts.lib.console import warning
 from scripts.lib.github import Fetch, paged
 from scripts.lock.model import DEFAULT_LANE, Lock
 from scripts.pins import SHORT_LENGTH, PinError
+
+if TYPE_CHECKING:
+    from tomlkit import TOMLDocument
 
 # `update` moves these by default. `wine-arm64` needs the secret catalog URL, so it
 # runs only when `--only` names it.
@@ -254,49 +257,35 @@ RESOLVERS: dict[str, Callable[[Fetch], Any]] = {
 # --- Lock and pin values ----------------------------------------------------------
 
 
-def apply_state(lock: Lock, component: str, state: Any) -> Lock:
-    """Return a copy of `lock` with one resolved component state applied."""
-    lanes = dict(lock.lanes)
+def apply_state(document: TOMLDocument, component: str, state: Any) -> None:
+    """Write one resolved component state into the lock document.
+
+    Only the values change, so the comments and the layout of the file stay.
+    """
+    lanes: Any = document["lanes"]
+    lane = lanes[DEFAULT_LANE]
     if component == "wine-arm64":
-        arm_lane = lock.lane(NATIVE_ARM64_TARGET)
-        if arm_lane.artifact is None:
-            raise PinError(f"{NATIVE_ARM64_TARGET} has no external artifact")
-        lanes[NATIVE_ARM64_TARGET] = replace(
-            arm_lane,
-            artifact=replace(
-                arm_lane.artifact, release=state.release, sha256=state.sha256
-            ),
-        )
-        return replace(lock, lanes=lanes)
-    if component == "dxmt":
-        for name, target_lane in lock.lanes.items():
-            if "dxmt" in target_lane.sources:
-                sources = dict(target_lane.sources)
-                sources["dxmt"] = replace(
-                    sources["dxmt"], commit=state.commit, version=state.version
-                )
-                lanes[name] = replace(target_lane, sources=sources)
-        return replace(lock, lanes=lanes)
-    if component == "wine":
-        lane = lock.lane(DEFAULT_LANE)
-        sources = dict(lane.sources)
-        sources["wine"] = replace(
-            sources["wine"], commit=state.commit, version=state.version
-        )
-        lanes[DEFAULT_LANE] = replace(lane, sources=sources)
-        return replace(lock, lanes=lanes)
-    if component == "base":
-        lane = lock.lane(DEFAULT_LANE)
-        if lane.base is None:
-            raise PinError(f"{DEFAULT_LANE} has no base archive")
-        base = replace(
-            lane.base,
-            download=replace(lane.base.download, url=state.url, sha256=state.sha256),
-            recipe=replace(lane.base.recipe, commit=state.recipe_commit),
-        )
-        lanes[DEFAULT_LANE] = replace(lane, base=base)
-        return replace(lock, lanes=lanes)
-    return replace(lock, nixpkgs=replace(lock.nixpkgs, commit=state.commit))
+        artifact = lanes[NATIVE_ARM64_TARGET]["artifact"]
+        artifact["release"] = state.release
+        artifact["sha256"] = state.sha256
+    elif component == "dxmt":
+        for target_lane in lanes.values():
+            if "dxmt" in target_lane["sources"]:
+                source = target_lane["sources"]["dxmt"]
+                source["commit"] = state.commit
+                source["version"] = state.version
+    elif component == "wine":
+        source = lane["sources"]["wine"]
+        source["commit"] = state.commit
+        source["version"] = state.version
+    elif component == "base":
+        base = lane["base"]
+        base["url"] = state.url
+        base["sha256"] = state.sha256
+        base["recipe"]["commit"] = state.recipe_commit
+    else:
+        shared: Any = document["shared"]
+        shared["nixpkgs"]["commit"] = state.commit
 
 
 def run_process(command: list[str]) -> tuple[int, str]:

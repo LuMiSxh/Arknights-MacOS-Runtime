@@ -2,7 +2,6 @@
 
 import copy
 import hashlib
-import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,9 +10,13 @@ from unittest import mock
 from scripts.lock.model import ROOT, LockError
 from scripts.lock.parse import load_lock
 from scripts.lock.patches import export_wine_build_new
-from scripts.lock.serialize import serialize_lock
 from scripts.lock.sources import prepare
-from scripts.tests.lock_fixture import DEFAULT_LANE, patch_entry, synthetic_lock
+from scripts.tests.lock_fixture import (
+    DEFAULT_LANE,
+    lock_text,
+    patch_entry,
+    synthetic_lock,
+)
 
 
 def _digest(text: str) -> str:
@@ -40,8 +43,8 @@ class RuntimeLockTests(unittest.TestCase):
         return _digest(text)
 
     def load(self, document: dict | None = None):
-        path = self.root / "runtime.lock.json"
-        path.write_text(json.dumps(document or self.document), encoding="utf-8")
+        path = self.root / "runtime.lock.toml"
+        path.write_text(lock_text(document or self.document), encoding="utf-8")
         return load_lock(path, repository_root=self.root)
 
     def test_rejects_a_patch_path_outside_the_repository(self) -> None:
@@ -94,7 +97,7 @@ class RuntimeLockTests(unittest.TestCase):
     def test_rejects_a_malformed_patch_schema_field(self) -> None:
         cases = {
             "number": (0, "number must be a positive integer"),
-            "gate": (7, "gate must be a string or null"),
+            "gate": (7, "gate must be a string"),
             "default": ("yes", "default must be a boolean"),
         }
         for field, (value, message) in cases.items():
@@ -138,7 +141,15 @@ class RuntimeLockTests(unittest.TestCase):
         def missing_executables(document: dict) -> None:
             del document["lanes"][DEFAULT_LANE]["interface"]["executables"]
 
+        def missing_moltenvk_version(document: dict) -> None:
+            base = document["lanes"][DEFAULT_LANE]["base"]
+            del base["provenance"]["moltenvk"]["version"]
+
         cases = {
+            "missing MoltenVK version": (
+                missing_moltenvk_version,
+                "lanes.rosetta-x86_64.base.provenance.moltenvk is missing version",
+            ),
             "unknown lane in a patch file": (
                 unknown_lane,
                 "patch wine-12 names an undeclared lane: riscv64",
@@ -167,11 +178,6 @@ class ExportTests(unittest.TestCase):
         committed = (ROOT / "wine-build-new" / "lock.json").read_text(encoding="utf-8")
 
         self.assertEqual(export_wine_build_new(load_lock()), committed)
-
-    def test_serialized_lock_matches_committed_runtime_lock_exactly(self) -> None:
-        committed = (ROOT / "runtime.lock.json").read_text(encoding="utf-8")
-
-        self.assertEqual(serialize_lock(load_lock()), committed)
 
 
 if __name__ == "__main__":

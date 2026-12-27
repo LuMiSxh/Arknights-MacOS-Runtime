@@ -3,7 +3,7 @@
 """Runtime lanes and the facts that tell them apart.
 
 Each lane module defines one `TARGET` and one `build_runtime` function. Shared steps take a
-`Target` and never branch on its name. The deployment target comes from `runtime.lock.json`.
+`Target` and never branch on its name. The deployment target comes from `runtime.lock.toml`.
 """
 
 from dataclasses import dataclass
@@ -15,6 +15,7 @@ ROSETTA_X86_64_TARGET = "rosetta-x86_64"
 REQUIRED_TARGETS = (ROSETTA_X86_64_TARGET, NATIVE_ARM64_TARGET)
 ARCHIVE_SUFFIX = ".tar.xz"
 RUNTIME_ROOT = "Runtime"
+MANIFEST_NAME = "runtime.json"
 
 
 @dataclass(frozen=True)
@@ -45,10 +46,6 @@ def release_tag(version: str) -> str:
 
 def runtime_archive_name(arch: str) -> str:
     return f"runtime-{arch}{ARCHIVE_SUFFIX}"
-
-
-def manifest_name(arch: str) -> str:
-    return f"runtime-{arch}.json"
 
 
 def source_archive_name(arch: str) -> str:

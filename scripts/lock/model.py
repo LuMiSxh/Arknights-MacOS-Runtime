@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: MPL-2.0
 
-"""Typed view of `runtime.lock.json` (schema 4).
+"""Typed view of `runtime.lock.toml`.
 
 The lock holds the pins of every lane, one patch registry, and the inputs of the
-wine-build-new export. `scripts/lock/parse.py` builds these values from the JSON, so
-callers get checked values and never read raw JSON.
+wine-build-new export. `scripts/lock/parse.py` builds these values from the TOML, so
+callers get checked values and never read the raw document.
 """
 
 from collections.abc import Mapping
@@ -12,14 +12,15 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-LOCK_PATH = ROOT / "runtime.lock.json"
+LOCK_NAME = "runtime.lock.toml"
+LOCK_PATH = ROOT / LOCK_NAME
 # The runtime archive format. The lock no longer pins it; the release provenance records it.
 ARCHIVE_SCHEMA_VERSION = 3
 DEFAULT_LANE = "rosetta-x86_64"
 
 # Where a lane's files sit in the staged `Libraries/` tree. The installed root drops both.
 STAGED_WINE = "Wine"
-DXMT_ARCHITECTURE = "x64"
+STAGED_DXMT = "DXMT/x64"
 
 
 class LockError(ValueError):
@@ -97,32 +98,18 @@ class Launcher:
 
 
 @dataclass(frozen=True, slots=True)
-class DxmtPayload:
-    """The DXMT PE libraries that the client copies into the prefix."""
-
-    directory: str
-    destinations: Mapping[str, str]
-    libraries: tuple[str, ...]
-
-
-@dataclass(frozen=True, slots=True)
 class Interface:
     """What a lane ships, relative to the installed runtime root."""
 
     executables: tuple[str, ...]
     required_files: tuple[str, ...]
-    mac_driver: str
     launcher: Launcher
-    dxmt: DxmtPayload
-    features: Mapping[str, bool]
+    dxmt_libraries: tuple[str, ...]
 
     def staged_paths(self) -> tuple[str, ...]:
         """Return the files that the staged `Libraries/` tree must contain."""
         wine = (self.launcher.path, *self.executables, *self.required_files)
-        dxmt = (
-            f"{self.dxmt.directory}/{DXMT_ARCHITECTURE}/{name}"
-            for name in self.dxmt.libraries
-        )
+        dxmt = (f"{STAGED_DXMT}/{name}" for name in self.dxmt_libraries)
         return (*(f"{STAGED_WINE}/{path}" for path in wine), *dxmt)
 
 

@@ -1,70 +1,99 @@
-# Runtime archive and delta format
+# Runtime archive, manifest, and delta format
 
-This document is the contract between this repository and the client.
-The client pins one full archive per lane and, optionally, deltas from older releases.
+This document is the contract between this repository and the client (runtime contract 5).
+Each release publishes one manifest, `runtime.json`. It tells the client what to download.
 
 ## Assets
 
 The release tag carries the version, so asset names do not repeat it.
-Each release `v<to>` publishes these assets per architecture (`x86_64` or `arm64`):
+Each release `v<to>` publishes these assets. `<arch>` is `x86_64` or `arm64`.
 
 | Asset | Content |
 |---|---|
+| `runtime.json` | Runtime manifest (contract 5). One file for both lanes. |
 | `runtime-<arch>.tar.xz` | Full runtime archive (archive schema 3). |
-| `runtime-<arch>.json` | Runtime manifest (manifest schema 1). |
 | `runtime-<arch>-from-<from>.delta.tar.xz` | Delta from release `<from>` to `<to>` (delta schema 1). `<from>` is a bare version, for example `1.0.1`. |
-| `source-<arch>.tar.xz` | Source archive. `x86_64`: the patched Wine and DXMT sources and the build scripts. `arm64`: the patches of this project, `runtime.lock.json`, and `docs/arm/README.md`. |
+| `source-<arch>.tar.xz` | Source archive. `x86_64`: the patched Wine and DXMT sources and the build scripts. `arm64`: the patches of this project, `runtime.lock.toml`, and `docs/arm/README.md`. |
 | `inventory-<arch>.tsv` | Runtime component inventory. |
 
 Each release also publishes `provenance.json`, `THIRD-PARTY-NOTICES.txt` and `SHA256SUMS`.
 `SHA256SUMS` lists every other asset as `<64 lowercase hex>  <asset name>\n`, sorted by name, so `shasum -a 256 -c SHA256SUMS` verifies a download.
 
-The delta builder still reads older releases that use the names `Arknights-MacOS-Runtime-v<version>-<arch>.tar.gz` with `.sha256` sidecars.
+## Runtime manifest (contract 5)
 
-## Runtime manifest (manifest schema 1)
-
-`runtime-<arch>.json` is the one file the client needs to pin a lane.
-The `deltas` job writes it after the deltas exist, so it lists exactly the deltas that the release carries.
-The release tag and `name` give the download URL: `https://github.com/LuMiSxh/Arknights-MacOS-Runtime/releases/download/v<version>/<name>`.
+The `combine` job writes `runtime.json` after the deltas exist, so it lists exactly the deltas that the release carries.
+The client repository stores the asset byte for byte, and the app bundles that file. Do not edit it by hand.
+The file is UTF-8 with two-space indentation, a trailing newline, and the keys in the order shown.
 
 ```json
 {
-  "schemaVersion": 1,
-  "arch": "arm64",
-  "version": "1.0.2",
-  "minimumMacOS": "26.5",
-  "archive": { "name": "runtime-arm64.tar.xz", "sha256": "…", "sizeBytes": 241874082 },
-  "deltas": [
-    { "from": "1.0.1", "name": "runtime-arm64-from-1.0.1.delta.tar.xz", "sha256": "…", "sizeBytes": 1234567 }
-  ],
-  "interface": { "…": "the lane interface of runtime.lock.json, verbatim" },
-  "components": { "wine": "11.18", "dxmt": "0.80" },
-  "provenance": {
-    "buildRepository": "https://github.com/LuMiSxh/Arknights-MacOS-Runtime",
-    "buildCommit": "…",
-    "externalBuildRepository": "https://github.com/riverfog7/wine-build-new",
-    "externalBuildCommit": "…",
-    "wineRepository": "…",
-    "wineCommit": "…",
-    "dxmtRepository": "…",
-    "dxmtCommit": "…"
+  "schemaVersion": 5,
+  "version": "1.1.0",
+  "lanes": {
+    "x86_64": {
+      "minimumMacOS": "15.0",
+      "archive": {
+        "url": "https://github.com/LuMiSxh/Arknights-MacOS-Runtime/releases/download/v1.1.0/runtime-x86_64.tar.xz",
+        "sha256": "<64 hex>",
+        "sizeBytes": 58388328
+      },
+      "deltas": [
+        {
+          "from": "1.0.8",
+          "url": "https://github.com/LuMiSxh/Arknights-MacOS-Runtime/releases/download/v1.1.0/runtime-x86_64-from-1.0.8.delta.tar.xz",
+          "sha256": "<64 hex>",
+          "sizeBytes": 145516
+        }
+      ],
+      "components": {
+        "wine": { "version": "11.17", "repository": "https://github.com/dappermint/winecx", "commit": "<40 hex>" },
+        "dxmt": { "version": "0.80-438-g0060b56", "repository": "https://github.com/3Shain/dxmt", "commit": "<40 hex>" },
+        "moltenvk": { "version": "1.4.2", "repository": "https://github.com/KhronosGroup/MoltenVK", "commit": "<40 hex>" }
+      }
+    },
+    "arm64": { "…": "same fields; components are wine and dxmt" }
   }
 }
 ```
 
-- `version` is the bare version of the release. `arch` is `x86_64` or `arm64`.
-- `archive` and `deltas[]` give the asset name, the SHA-256 and the size in bytes. `deltas` is empty when the release has none.
-- `interface` has the same shape as the lane `interface` in `runtime.lock.json`. Its paths are relative to the installed root. `interface.features` holds `hardwareCursor`, `metalFXSpatialUpscaling`, and `nativeFullscreenSpace`. The client reads the embedded `RUNTIME.json` `features` and treats a missing feature as `false`.
-- `components` maps `wine` and `dxmt` to their version strings. It has no `moltenvk`, because the lock does not record a MoltenVK version.
-- `provenance` has flat string keys. `external*` keys exist only for the `arm64` lane.
-  The `x86_64` lane adds `moltenvk*`, `nixpkgs*`, `baseRecipe*`, `baseArchiveUrl` and `baseArchiveSha256`.
-  The `*Repository` values have no `.git` suffix.
-- The `provenance.json` asset still carries the full runtime lock under `runtimeLock.contents`, for this release only.
-  The client reads the manifest instead.
+| Field | Rule |
+| --- | --- |
+| `schemaVersion` | Integer 5. It covers this file, the archive layout, and the delta format. Increment it when an existing client cannot use the release. |
+| `version` | Release version without `v`. Both lanes share it. |
+| `lanes` | Exactly the keys `x86_64` and `arm64`. |
+| `minimumMacOS` | `major.minor`. |
+| `archive`, `deltas[]` | `url`, `sha256` (64 lowercase hex), `sizeBytes` (positive integer). Every URL is `https://github.com/LuMiSxh/Arknights-MacOS-Runtime/releases/download/v<version>/<asset>`. |
+| `deltas[].from` | The installed version that the delta starts from. Unique per lane. The list can be empty. |
+| `components` | `x86_64`: `wine`, `dxmt`, `moltenvk`. `arm64`: `wine`, `dxmt`. Each has `version`, `repository` (https, no `.git` suffix) and `commit` (40 lowercase hex). |
 
-Deltas exist only for releases, never for prereleases.
-A release ships deltas from the newest three published, non-draft, non-prerelease releases before it.
-Delta generation is best effort: a failed delta is skipped and the full archive still ships.
+The release scripts and the client tooling reject unknown and missing keys.
+The app rejects another `schemaVersion` and ignores unknown keys.
+The manifest has no build provenance. The release asset `provenance.json` records it.
+
+## Archive layout that the client relies on
+
+| Path | Lanes | Use in the client |
+| --- | --- | --- |
+| `bin/Arknights` | both | Symlink to `wine64`. The client starts the game through it. |
+| `bin/wine64`, `bin/wineserver` | both | Executables. |
+| `lib/wine/aarch64-unix/Arknights.app` | `arm64` | Signed loader bundle. The client checks its signature. |
+| `DXMT/x64/d3d10core.dll`, `d3d11.dll`, `dxgi.dll` | both | Copied into `system32` of the prefix. |
+| `DXMT/x64/winemetal.dll` | `x86_64` | Copied into `system32` of the prefix. |
+| `share/wine/wine.inf` | both | Wine builds the prefix from it. The client compares its time with the prefix stamp and then updates the prefix. |
+
+The release gate proves these paths for each lane from the lane `interface` in `runtime.lock.toml`.
+It does not verify the signature of the loader bundle.
+
+The client also uses these directories when they are present:
+
+| Path | Lanes | Use in the client |
+| --- | --- | --- |
+| `lib/wine/x86_64-windows` | `x86_64` | Replaces identical libraries in `system32` of the prefix with APFS clones. |
+| `lib/wine/aarch64-windows` | `arm64` | Replaces identical libraries in `system32` of the prefix with APFS clones. |
+| `lib/wine/i386-windows` | `arm64` | Replaces identical libraries in `syswow64` of the prefix with APFS clones. |
+
+When a directory is missing, the client keeps the copies that Wine made. The prefix uses more disk space.
+The `x86_64` archive has no `i386-windows`.
 
 ## Full archive (archive schema 3)
 
@@ -77,10 +106,14 @@ Delta generation is best effort: a failed delta is skipped and the full archive 
   Regular files have mode `0755` when executable and `0644` otherwise; directories have `0755`.
   The same input tree therefore produces the same archive bytes.
 
-The client writes its own `RUNTIME.json` into the installed root after extraction.
-`RUNTIME.json` is never part of an archive or a delta.
+An archive or a delta never contains `RUNTIME.json`.
+The client writes its own install record with that name into the installed root after extraction.
 
 ## Delta (delta schema 1)
+
+A release or a prerelease ships deltas from the newest three published releases before it.
+A draft or a prerelease is never the source of a delta.
+Delta generation is best effort: a failed delta is skipped and the full archive still ships.
 
 A delta is a tar.xz with the same compression and determinism rules and one top-level directory, `Delta/`:
 
@@ -149,7 +182,7 @@ the final `newPos` differs from `newSize`, or diff or extra bytes are left over.
 
 ## Client application
 
-1. The pin lists deltas per lane as `{ "from", "url", "sha256", "sizeBytes" }`. The pin script builds each `url` from the manifest `name`; the client uses the pinned `url`.
+1. The client reads the deltas of its lane from the bundled `runtime.json`.
    The client uses a delta only when `from` equals the installed version.
 2. It downloads and verifies the delta like a full archive, then extracts it with the archive path rules.
 3. It clones the installed root into staging, checks every `keep` and `patch` source hash, applies the entries,

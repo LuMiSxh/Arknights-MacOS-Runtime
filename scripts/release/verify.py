@@ -10,10 +10,11 @@ from typing import Any
 
 from scripts.build_common import NATIVE_ARM64_TARGET
 from scripts.lanes import RUNTIME_ROOT
+from scripts.lock.model import LOCK_NAME
 from scripts.release.licenses import (
+    ARCHIVE_INDEX_NAME,
     ARCHIVE_LICENSES_DIRECTORY,
     ARCHIVE_NOTICE,
-    INDEX_NAME,
     TARGET_COMPONENTS,
 )
 from scripts.release.provenance import (
@@ -60,7 +61,7 @@ EXTERNAL_TARGET = NATIVE_ARM64_TARGET
 EXTERNAL_SOURCE_ARCHIVE_MEMBERS = (
     "wine-build-new",
     "patches",
-    "runtime.lock.json",
+    LOCK_NAME,
     "docs",
 )
 EXTERNAL_SOURCE_DIRECTORIES = ("wine-build-new",)
@@ -167,12 +168,14 @@ def _validate_archive_licenses(
                 member.name: member for member in tar.getmembers() if member.isfile()
             }
             prefix = ARCHIVE_LICENSES_PATH
-            for name in (ARCHIVE_NOTICE_PATH, f"{prefix}/{INDEX_NAME}"):
+            for name in (ARCHIVE_NOTICE_PATH, f"{prefix}/{ARCHIVE_INDEX_NAME}"):
                 if name not in regular:
                     raise ReleaseValidationError(
                         f"runtime archive is missing a regular file: {name}"
                     )
-            index = json.loads(_member_text(tar, regular[f"{prefix}/{INDEX_NAME}"]))
+            index = json.loads(
+                _member_text(tar, regular[f"{prefix}/{ARCHIVE_INDEX_NAME}"])
+            )
             components = index.get("components") if isinstance(index, dict) else None
             if not isinstance(components, list):
                 raise ReleaseValidationError("archive license index has no components")

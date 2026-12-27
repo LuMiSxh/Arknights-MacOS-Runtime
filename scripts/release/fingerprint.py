@@ -2,7 +2,7 @@
 
 """Deterministic per-lane input fingerprint for skipping unchanged lane builds.
 
-Each runtime lane computes a SHA-256 over the exact slice of `runtime.lock.json`,
+Each runtime lane computes a SHA-256 over the exact slice of `runtime.lock.toml`,
 license metadata, and repository source/build files that affect that lane's output.
 A change confined to one lane (for example a `native-arm64` assembly script) leaves the other lane's fingerprint unchanged so a release can reuse
 the unchanged lane's verified artifacts from the previous published release.
@@ -10,11 +10,13 @@ the unchanged lane's verified artifacts from the previous published release.
 
 import hashlib
 import json
+import tomllib
 from pathlib import Path
 from typing import Any
 
 from scripts.lib.artifact import sha256
-from scripts.release.licenses import needed_files, target_index
+from scripts.lock.model import LOCK_NAME
+from scripts.release.licenses import INDEX_NAME, needed_files, target_index
 
 FINGERPRINT_SCHEMA_VERSION = 1
 
@@ -84,10 +86,10 @@ def _directory_digests(root: Path, relative: str) -> dict[str, str]:
 
 def _license_slice(root: Path, target: str) -> dict[str, Any]:
     licenses_root = root / "LICENSES"
-    index_path = licenses_root / "index.json"
+    index_path = licenses_root / INDEX_NAME
     if not index_path.is_file():
         return {}
-    index = target_index(json.loads(index_path.read_text(encoding="utf-8")), target)
+    index = target_index(tomllib.loads(index_path.read_text(encoding="utf-8")), target)
     return {
         "index": index,
         "files": {
@@ -101,8 +103,8 @@ def lane_fingerprint_inputs(repository_root: Path, target: str) -> dict[str, Any
     """Return the canonical JSON-serializable structure hashed for `target`."""
     if target not in LANE_FILES:
         raise ValueError(f"unknown runtime target for fingerprint: {target}")
-    lock_path = repository_root / "runtime.lock.json"
-    document = json.loads(lock_path.read_text(encoding="utf-8"))
+    lock_path = repository_root / LOCK_NAME
+    document = tomllib.loads(lock_path.read_text(encoding="utf-8"))
     if target not in document.get("lanes", {}):
         raise ValueError(f"target {target!r} is missing from {lock_path}")
 

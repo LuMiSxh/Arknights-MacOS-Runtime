@@ -2,6 +2,7 @@
 
 import json
 import shutil
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -14,14 +15,14 @@ from scripts.release.reuse import (
     plan_lanes,
     select_candidate_release,
 )
-from scripts.tests.lock_fixture import synthetic_lock
+from scripts.tests.lock_fixture import lock_text, synthetic_lock
 
 
 def _write_repo(root: Path) -> Path:
     root.mkdir(parents=True, exist_ok=True)
     lock = synthetic_lock([])
-    lock_path = root / "runtime.lock.json"
-    lock_path.write_text(json.dumps(lock, indent=2), encoding="utf-8")
+    lock_path = root / "runtime.lock.toml"
+    lock_path.write_text(lock_text(lock), encoding="utf-8")
     for relative, content in {
         "scripts/build_common.py": 'NIX_PACKAGES = ("freetype",)\n',
         "scripts/lanes/x86_64.py": "x86 = 1\n",
@@ -35,7 +36,6 @@ def _write_repo(root: Path) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
     index = {
-        "schemaVersion": 1,
         "nixpkgs": {"commit": lock["shared"]["nixpkgs"]["commit"]},
         "components": [
             {
@@ -46,6 +46,15 @@ def _write_repo(root: Path) -> Path:
                 "status": "verified",
                 "files": ["Wine-LGPL-2.1.txt"],
                 "targets": ["rosetta-x86_64", "native-arm64"],
+            },
+            {
+                "name": "Wine (upstream)",
+                "version": "11.18",
+                "spdx": "LGPL-2.1-or-later",
+                "source": f"https://github.com/example/wine/commit/{'2' * 40}",
+                "status": "verified",
+                "files": ["Wine-LGPL-2.1.txt"],
+                "targets": ["native-arm64"],
             },
             {
                 "name": "DXMT",
@@ -86,7 +95,7 @@ def _write_repo(root: Path) -> Path:
             },
         ],
     }
-    (root / "LICENSES" / "index.json").write_text(json.dumps(index), encoding="utf-8")
+    (root / "LICENSES" / "index.toml").write_text(lock_text(index), encoding="utf-8")
     return lock_path
 
 
@@ -98,7 +107,7 @@ def _write_prior_release(
     arm_fp: str,
 ) -> None:
     release_dir.mkdir(parents=True, exist_ok=True)
-    lock = json.loads((repo_root / "runtime.lock.json").read_text(encoding="utf-8"))
+    lock = tomllib.loads((repo_root / "runtime.lock.toml").read_text(encoding="utf-8"))
     runtimes = []
     for target, arch, fp in (
         ("rosetta-x86_64", "x86_64", x86_fp),
@@ -118,7 +127,7 @@ def _write_prior_release(
                 "version": "1.0.4",
                 "buildCommit": "7" * 40,
                 "runtimeLock": {
-                    "path": "runtime.lock.json",
+                    "path": "runtime.lock.toml",
                     "sha256": "0" * 64,
                     "laneInputSha256": fp,
                 },
@@ -162,6 +171,20 @@ def test_lane_fingerprint_isolates_arm64_and_x86_64_changes(tmp_path):
     )
     assert lane_fingerprint(tmp_path, "rosetta-x86_64") != x86_before
     assert lane_fingerprint(tmp_path, "native-arm64") != arm_after_arm_change
+
+
+def test_lane_fingerprint_ignores_comments_in_the_lock(tmp_path):
+    lock_path = _write_repo(tmp_path)
+    x86_before = lane_fingerprint(tmp_path, "rosetta-x86_64")
+    arm_before = lane_fingerprint(tmp_path, "native-arm64")
+
+    lock_path.write_text(
+        "# Held until the next release.\n" + lock_path.read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+
+    assert lane_fingerprint(tmp_path, "rosetta-x86_64") == x86_before
+    assert lane_fingerprint(tmp_path, "native-arm64") == arm_before
 
 
 def test_select_candidate_release_allows_published_prereleases_and_skips_drafts():
@@ -247,16 +270,19 @@ def test_fetch_reused_lane_verifies_checksums_and_allows_manifest_finalize(tmp_p
         for name in patterns:
             shutil.copy2(prior / name, destination / name)
 
-    out = tmp_path / "reused-x86"
-    fragment_path = fetch_reused_lane(
-        repository_root=repo,
-        from_tag="v1.0.4",
-        target="rosetta-x86_64",
-        version="1.0.5",
-        output=out,
-        download=fake_download,
-    )
-    fragment = json.loads(fragment_path.read_text(encoding="utf-8"))
+    fragments = []
+    for target in ("rosetta-x86_64", "native-arm64"):
+        fragment_path = fetch_reused_lane(
+            repository_root=repo,
+            from_tag="v1.0.4",
+            target=target,
+            version="1.0.5",
+            output=tmp_path / target,
+            download=fake_download,
+        )
+        fragments.append(json.loads(fragment_path.read_text(encoding="utf-8")))
+    out = tmp_path / "rosetta-x86_64"
+    fragment = fragments[0]
     assert fragment["version"] == "1.0.5"
     assert fragment["reusedFrom"] == "v1.0.4"
     assert (out / "THIRD-PARTY-NOTICES-x86_64.txt").is_file()
@@ -265,12 +291,11 @@ def test_fetch_reused_lane_verifies_checksums_and_allows_manifest_finalize(tmp_p
     # though runtimeLock.sha256 came from the prior release.
     dist = tmp_path / "dist"
     dist.mkdir()
-    shutil.copy2(out / "runtime-x86_64.tar.xz", dist / "runtime-x86_64.tar.xz")
     (dist / "provenance.json").write_text(
-        json.dumps({"runtimes": [fragment]}), encoding="utf-8"
+        json.dumps({"runtimes": fragments}), encoding="utf-8"
     )
     finalize(dist, lock_path)
-    manifest = json.loads((dist / "runtime-x86_64.json").read_text(encoding="utf-8"))
+    manifest = json.loads((dist / "runtime.json").read_text(encoding="utf-8"))
     assert manifest["version"] == "1.0.5"
 
     # Mutating x86_64 inputs makes manifest finalize reject the reused fragment.

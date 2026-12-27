@@ -6,11 +6,14 @@ from pathlib import Path
 from subprocess import CompletedProcess
 from unittest.mock import patch
 
+from scripts.lock.model import Interface, Launcher
 from scripts.validate_runtime import (
     RuntimeValidationError,
     validate_64_bit_only,
+    validate_launcher,
     validate_link_references,
     validate_macho_targets,
+    validate_metalfx_support,
     validate_required_architectures,
     validate_structure,
 )
@@ -46,6 +49,9 @@ class RuntimeStructureTests(unittest.TestCase):
 
     def test_validates_locked_payload_architectures(self) -> None:
         self.create_required_files()
+        data_file = self.root / "Wine/share/wine/wine.inf"
+        data_file.parent.mkdir(parents=True)
+        data_file.write_bytes(b"fixture")
 
         def command_result(command: list[str], **_: object) -> CompletedProcess[str]:
             kind = (
@@ -59,7 +65,10 @@ class RuntimeStructureTests(unittest.TestCase):
             "scripts.validate_runtime.subprocess.run", side_effect=command_result
         ):
             self.assertEqual(
-                validate_required_architectures(self.root, self.required), 2
+                validate_required_architectures(
+                    self.root, [*self.required, "Wine/share/wine/wine.inf"]
+                ),
+                2,
             )
 
     def test_native_dxmt_payloads_reject_wine_loader_markers(self) -> None:
@@ -191,6 +200,40 @@ class RuntimeStructureTests(unittest.TestCase):
                 validate_macho_targets(candidate, "15.0", baseline, warn_newer=True),
                 (1, 0),
             )
+
+    def test_requires_executables_and_the_launcher_link(self) -> None:
+        interface = Interface(
+            executables=("bin/wine64",),
+            required_files=(),
+            launcher=Launcher("bin/Arknights", "wine64"),
+            dxmt_libraries=(),
+        )
+        binaries = self.root / "Wine" / "bin"
+        binaries.mkdir(parents=True)
+        wine = binaries / "wine64"
+        wine.write_bytes(b"fixture")
+        link = binaries / "Arknights"
+        link.symlink_to("wine64")
+
+        with self.assertRaisesRegex(RuntimeValidationError, "is not executable"):
+            validate_launcher(self.root, interface)
+        wine.chmod(0o755)
+        validate_launcher(self.root, interface)
+
+        link.unlink()
+        link.write_bytes(b"copy")
+        with self.assertRaisesRegex(RuntimeValidationError, "symlink to wine64"):
+            validate_launcher(self.root, interface)
+
+    def test_requires_the_metalfx_swapchain_switch(self) -> None:
+        library = self.root / "DXMT/x64/d3d11.dll"
+        library.parent.mkdir(parents=True)
+        library.write_bytes(b"plain")
+
+        with self.assertRaisesRegex(RuntimeValidationError, "MetalFX swapchain"):
+            validate_metalfx_support(self.root)
+        library.write_bytes(b"DXMT_METALFX_SPATIAL_SWAPCHAIN")
+        validate_metalfx_support(self.root)
 
     def test_rejects_non_system_absolute_macho_dependencies(self) -> None:
         with self.assertRaisesRegex(RuntimeValidationError, "/nix/store"):

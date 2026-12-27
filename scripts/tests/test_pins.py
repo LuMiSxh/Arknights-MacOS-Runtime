@@ -5,7 +5,9 @@ import base64
 import hashlib
 import json
 import os
+import shutil
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from typing import Any
@@ -13,7 +15,6 @@ from unittest import mock
 
 from scripts import pins
 from scripts.lock.parse import load_lock
-from scripts.lock.serialize import serialize_lock
 from scripts.pins import cli, mentions, resolve
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
@@ -124,10 +125,8 @@ class PinsTestCase(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
-        self.lock = load_lock(REPOSITORY_ROOT / "runtime.lock.json")
-        (self.root / "runtime.lock.json").write_text(
-            serialize_lock(self.lock), encoding="utf-8"
-        )
+        self.lock = load_lock(REPOSITORY_ROOT / "runtime.lock.toml")
+        shutil.copy(REPOSITORY_ROOT / "runtime.lock.toml", self.root)
         old = mentions.pins_from_lock(self.lock)
         (self.root / "notice.txt").write_text(
             f"Wine {old['wine.version']} at {old['wine.commit']}\n"
@@ -158,7 +157,7 @@ class PinsTestCase(unittest.TestCase):
         )
 
     def lock_on_disk(self) -> dict[str, Any]:
-        return json.loads((self.root / "runtime.lock.json").read_text("utf-8"))
+        return tomllib.loads((self.root / "runtime.lock.toml").read_text("utf-8"))
 
     def check(self) -> list[str]:
         return mentions.run_check(self.root, ALLOWLIST)
@@ -187,6 +186,22 @@ class UpdateTests(PinsTestCase):
         self.assertIn(f"`{NEW_DXMT}`", self.page.read_text())
         self.assertEqual({o.status for o in result.outcomes}, {"updated"})
         self.assertEqual(self.check(), [])
+
+    def test_update_changes_only_the_pin_values_and_keeps_comments(self) -> None:
+        wine = self.lock.lane("rosetta-x86_64").sources["wine"]
+        path = self.root / "runtime.lock.toml"
+        pinned = f'commit = "{wine.commit}"'
+        commented = path.read_text().replace(pinned, f"{pinned}  # tip of wine1117")
+        path.write_text(commented)
+
+        self.update(only=("wine",))
+
+        self.assertEqual(
+            path.read_text(),
+            commented.replace(wine.commit, NEW_WINE).replace(
+                f'version = "{wine.version}"', 'version = "11.19"'
+            ),
+        )
 
     def test_guard_keeps_the_old_pin_when_a_patch_fails(self) -> None:
         runner = RecordingRunner(

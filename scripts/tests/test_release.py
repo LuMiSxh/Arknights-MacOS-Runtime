@@ -7,6 +7,7 @@ import json
 import re
 import tarfile
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -18,7 +19,7 @@ from scripts.release.verify import (
     normalize_version,
     verify_release,
 )
-from scripts.tests.lock_fixture import patch_entry, synthetic_lock
+from scripts.tests.lock_fixture import lock_text, patch_entry, synthetic_lock
 
 
 class ReleaseVerificationTests(unittest.TestCase):
@@ -105,7 +106,7 @@ class ReleaseVerificationTests(unittest.TestCase):
                 )
             )
         lock = synthetic_lock(patches)
-        (self.root / "runtime.lock.json").write_text(json.dumps(lock), encoding="utf-8")
+        (self.root / "runtime.lock.toml").write_text(lock_text(lock), encoding="utf-8")
         for relative, content in {
             "LICENSE": "project license\n",
             "LICENSES/Wine-LGPL-2.1.txt": "wine license\n",
@@ -186,8 +187,8 @@ class ReleaseVerificationTests(unittest.TestCase):
             self._verify()
 
     def test_rejects_a_release_lock_missing_a_required_patch(self) -> None:
-        lock_path = self.root / "runtime.lock.json"
-        lock = json.loads(lock_path.read_text(encoding="utf-8"))
+        lock_path = self.root / "runtime.lock.toml"
+        lock = tomllib.loads(lock_path.read_text(encoding="utf-8"))
         for missing in (("wine", 3), ("wine", 15), ("dxmt", 1)):
             with self.subTest(missing=missing):
                 incomplete_lock = dict(lock)
@@ -196,7 +197,7 @@ class ReleaseVerificationTests(unittest.TestCase):
                     for patch in lock["patches"]
                     if (patch["component"], patch["number"]) != missing
                 ]
-                lock_path.write_text(json.dumps(incomplete_lock), encoding="utf-8")
+                lock_path.write_text(lock_text(incomplete_lock), encoding="utf-8")
 
                 with self.assertRaisesRegex(ReleaseValidationError, "missing patches"):
                     self._verify()
@@ -342,7 +343,7 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
 
 def _write_external_fixture(root: Path) -> None:
     lock = synthetic_lock([])
-    (root / "runtime.lock.json").write_text(json.dumps(lock), encoding="utf-8")
+    (root / "runtime.lock.toml").write_text(lock_text(lock), encoding="utf-8")
     (root / "wine-build-new").mkdir(parents=True)
     (root / "wine-build-new" / "source.c").write_text("source\n", encoding="utf-8")
     for relative, content in {
@@ -399,7 +400,7 @@ def _write_external_archives(root: Path, *, absent_license: str | None = None) -
         add_dir(tar, "patches")
         add_dir(tar, "patches/dxmt")
         add_file(tar, "patches/dxmt/0003.patch", b"patch\n")
-        add_file(tar, "runtime.lock.json", (root / "runtime.lock.json").read_bytes())
+        add_file(tar, "runtime.lock.toml", (root / "runtime.lock.toml").read_bytes())
         add_dir(tar, "docs")
         add_dir(tar, "docs/arm")
         add_file(tar, "docs/arm/provenance.md", b"provenance\n")

@@ -9,12 +9,17 @@ import re
 import struct
 import subprocess
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated
 
 import typer
 
 from scripts.lib.console import error, make_app, run_app, success, warning
-from scripts.lock.model import LOCK_PATH
+from scripts.lock.model import (
+    LOCK_PATH,
+    STAGED_DXMT,
+    STAGED_WINE,
+    Interface,
+)
 from scripts.lock.parse import load_lock
 from scripts.lock.sources import BUILD_ROOT
 
@@ -40,7 +45,7 @@ PE_DATA_DIRECTORY_OFFSET = 112
 PE_CHPE_METADATA_OFFSET = 0xC8
 MEDIA_LIBRARY_PATTERNS = ("libav*", "libsw*", "libx26[45]*", "libaom*", "libSvtAv1*")
 METALFX_SWAPCHAIN_MARKER = b"DXMT_METALFX_SPATIAL_SWAPCHAIN"
-METALFX_SWAPCHAIN_LIBRARY = "DXMT/x64/d3d11.dll"
+METALFX_SWAPCHAIN_LIBRARY = f"{STAGED_DXMT}/d3d11.dll"
 
 
 class RuntimeValidationError(ValueError):
@@ -73,6 +78,20 @@ def validate_structure(root: Path, required_paths: list[str]) -> None:
                 raise RuntimeValidationError(
                     f"symlink escapes runtime root or is broken: {path.relative_to(root)}"
                 ) from error
+
+
+def validate_launcher(root: Path, interface: Interface) -> None:
+    """Require executable Wine programs and the launcher link that the client starts."""
+    wine = root / STAGED_WINE
+    for relative in interface.executables:
+        if not os.access(wine / relative, os.X_OK):
+            raise RuntimeValidationError(f"{relative} is not executable")
+    launcher = interface.launcher
+    link = wine / launcher.path
+    if not link.is_symlink() or str(link.readlink()) != launcher.target:
+        raise RuntimeValidationError(
+            f"{launcher.path} must be a symlink to {launcher.target}"
+        )
 
 
 def _version(value: str) -> tuple[int, ...]:
@@ -168,6 +187,9 @@ def validate_required_architectures(root: Path, required_paths: list[str]) -> in
     architecture = _runtime_architecture(required_paths)
     checked = 0
     for relative in required_paths:
+        # Data files such as wine.inf have no architecture.
+        if relative.startswith(f"{STAGED_WINE}/share/"):
+            continue
         path = root / relative
         kind = subprocess.run(
             ["file", "-b", str(path)], capture_output=True, check=True, text=True
@@ -211,10 +233,8 @@ def validate_required_architectures(root: Path, required_paths: list[str]) -> in
     return checked
 
 
-def validate_metalfx_support(root: Path, features: dict[str, Any]) -> None:
-    """Require the upstream DXMT MetalFX spatial swapchain switch when enabled."""
-    if not features.get("metalFXSpatialUpscaling"):
-        return
+def validate_metalfx_support(root: Path) -> None:
+    """Require the upstream DXMT MetalFX spatial swapchain switch."""
     payload = root / METALFX_SWAPCHAIN_LIBRARY
     try:
         if METALFX_SWAPCHAIN_MARKER not in payload.read_bytes():
@@ -309,10 +329,11 @@ def cmd_validate(
     required_paths = list(lane.interface.staged_paths())
     try:
         validate_structure(runtime, required_paths)
+        validate_launcher(runtime, lane.interface)
         if require_64_bit_only:
             validate_64_bit_only(runtime)
         architecture_count = validate_required_architectures(runtime, required_paths)
-        validate_metalfx_support(runtime, lane.interface.features)
+        validate_metalfx_support(runtime)
         # The external ARM64 Wine tree is built upstream and sometimes ships binaries
         # with a newer minimum macOS; report them without blocking the release.
         macho_count, inherited_count = validate_macho_targets(

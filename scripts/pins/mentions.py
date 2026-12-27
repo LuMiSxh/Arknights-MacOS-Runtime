@@ -24,7 +24,7 @@ DOWNLOAD_TAG = re.compile(r"/releases/download/(?P<tag>[^/]+)/")
 
 # Files that are not Markdown. Each entry lists the pins that the file states.
 ALLOWLIST: dict[str, tuple[str, ...]] = {
-    "LICENSES/index.json": (
+    "LICENSES/index.toml": (
         "wine.commit",
         "dxmt.commit",
         "nixpkgs.commit",

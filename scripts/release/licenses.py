@@ -2,29 +2,31 @@
 
 """Validate the license index and assemble the license files of the runtime archive.
 
-`LICENSES/index.json` lists every component of the runtime archive. The `generate`
-command checks the index against `runtime.lock.json`, the build script, and the
+`LICENSES/index.toml` lists every component of the runtime archive. The `generate`
+command checks the index against `runtime.lock.toml`, the build script, and the
 realised component inventory. It then writes `Licenses/` and `NOTICE.md`.
 """
 
 import json
 import re
 import shutil
+import tomllib
 from pathlib import Path, PurePosixPath
 from typing import Annotated, Any, Literal
 
 import typer
 
 from scripts.lib.console import error, make_app, run_app, success, warning
-from scripts.lock.model import Lock, LockError, Source
+from scripts.lock.model import LOCK_NAME, Lock, LockError, Source
 from scripts.lock.parse import load_lock
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 LICENSES_DIRECTORY = "LICENSES"
-INDEX_NAME = "index.json"
+INDEX_NAME = "index.toml"
 ARCHIVE_LICENSES_DIRECTORY = "Licenses"
+ARCHIVE_INDEX_NAME = "index.json"
 ARCHIVE_NOTICE = "NOTICE.md"
-SCHEMA_VERSION = 1
+ARCHIVE_INDEX_SCHEMA_VERSION = 1
 BUILD_SCRIPT = "scripts/build_common.py"
 NIX_INVENTORY_ROLE = "Bundled Nix library"
 BUILD_ONLY_NIX_PACKAGES = frozenset(("vulkan-headers",))
@@ -146,12 +148,9 @@ def _safe_relative(value: Any) -> bool:
 def load_index(licenses_root: Path) -> dict[str, Any]:
     path = licenses_root / INDEX_NAME
     try:
-        index = json.loads(path.read_text(encoding="utf-8"))
+        return tomllib.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as problem:
         raise LicenseError(f"cannot read license index: {path}") from problem
-    if not isinstance(index, dict):
-        raise LicenseError("license index must be a JSON object")
-    return index
 
 
 def _regular(licenses_root: Path, relative: str) -> bool:
@@ -303,11 +302,9 @@ def validate_index(
     if target not in TARGETS:
         raise LicenseError(f"unknown target: {target}")
     problems: list[str] = []
-    if index.get("schemaVersion") != SCHEMA_VERSION:
-        problems.append(f"schemaVersion must be {SCHEMA_VERSION}")
     nixpkgs_commit = (index.get("nixpkgs") or {}).get("commit")
     if nixpkgs_commit != lock.nixpkgs.commit:
-        problems.append("nixpkgs commit does not match runtime.lock.json")
+        problems.append(f"nixpkgs commit does not match {LOCK_NAME}")
     components = index.get("components")
     if not isinstance(components, list) or not components:
         raise LicenseError(
@@ -439,7 +436,7 @@ def render_notice(index: dict[str, Any], licenses_root: Path) -> str:
         "",
         "This runtime archive contains the components in the table below.",
         f"The `{ARCHIVE_LICENSES_DIRECTORY}/` directory holds their license texts.",
-        f"The file `{ARCHIVE_LICENSES_DIRECTORY}/{INDEX_NAME}` lists the same data for tools.",
+        f"The file `{ARCHIVE_LICENSES_DIRECTORY}/{ARCHIVE_INDEX_NAME}` lists the same data for tools.",
         "",
         "| Component | Version | License (SPDX) | Status | License files |",
         "| --- | --- | --- | --- | --- |",
@@ -481,10 +478,10 @@ def render_notice(index: dict[str, Any], licenses_root: Path) -> str:
     if "Wine (upstream)" in names:
         sources.append(
             "- Wine, FEX, and DXMT: The source archive of the same release contains the "
-            "patches of this project, `runtime.lock.json`, and `docs/arm/README.md`. "
+            f"patches of this project, `{LOCK_NAME}`, and `docs/arm/README.md`. "
             "It does not contain the upstream sources, the build scripts, or the further "
             "patches that the external build applies. "
-            f"The `source` fields in `{ARCHIVE_LICENSES_DIRECTORY}/{INDEX_NAME}` name "
+            f"The `source` fields in `{ARCHIVE_LICENSES_DIRECTORY}/{ARCHIVE_INDEX_NAME}` name "
             "the upstream commits."
         )
         sources.append(
@@ -561,11 +558,11 @@ def generate(
     licenses_root = repository_root / LICENSES_DIRECTORY
     try:
         lock = load_lock(
-            repository_root / "runtime.lock.json",
+            repository_root / LOCK_NAME,
             repository_root=repository_root,
         )
     except LockError as problem:
-        raise LicenseError("cannot read runtime.lock.json") from problem
+        raise LicenseError(f"cannot read {LOCK_NAME}") from problem
     index = load_index(licenses_root)
     validate_index(
         index,
@@ -592,8 +589,9 @@ def generate(
         target = destination / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(licenses_root / relative, target)
-    (destination / INDEX_NAME).write_text(
-        json.dumps(shipped, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    archive_index = {"schemaVersion": ARCHIVE_INDEX_SCHEMA_VERSION, **shipped}
+    (destination / ARCHIVE_INDEX_NAME).write_text(
+        json.dumps(archive_index, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
     (output / ARCHIVE_NOTICE).write_text(
         render_notice(shipped, licenses_root), encoding="utf-8"

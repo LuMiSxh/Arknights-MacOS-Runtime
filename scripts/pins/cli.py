@@ -2,7 +2,7 @@
 
 """Commands of the pins package: `-m scripts pins update|check|export`.
 
-`update` resolves the newest upstream state, rewrites `runtime.lock.json`, and
+`update` resolves the newest upstream state, rewrites `runtime.lock.toml`, and
 rewrites each mention of a pin. `check` verifies offline that every mention agrees
 with the lock. `export` regenerates `wine-build-new/lock.json` from the lock.
 """
@@ -14,7 +14,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
 
+import tomlkit
 import typer
+from tomlkit import TOMLDocument
 
 from scripts.lib.console import (
     error,
@@ -28,11 +30,10 @@ from scripts.lib.console import (
 )
 from scripts.lib.github import Fetch, GitHubError
 from scripts.lib.github import fetch as github_fetch
-from scripts.lock.model import LockError
-from scripts.lock.parse import load_lock
+from scripts.lock.model import LOCK_NAME, Lock, LockError
+from scripts.lock.parse import load_lock, parse_lock
 from scripts.lock.patches import export_wine_build_new
-from scripts.lock.serialize import serialize_lock
-from scripts.pins import LOCK_NAME, ROOT, SHORT_LENGTH, PinError, read_lock
+from scripts.pins import ROOT, SHORT_LENGTH, PinError, read_lock
 from scripts.pins.mentions import (
     ALLOWLIST,
     pins_from_lock,
@@ -78,6 +79,14 @@ def _describe(component: str, pins: dict[str, str]) -> str:
     }[component]
 
 
+def _typed_lock(document: TOMLDocument, root: Path) -> Lock:
+    """Validate an edited lock document. Patch files are not read."""
+    try:
+        return parse_lock(document.unwrap(), repository_root=root, verify_files=False)
+    except LockError as failure:
+        raise PinError(f"the updated {LOCK_NAME} is invalid: {failure}") from failure
+
+
 def run_update(
     root: Path,
     only: tuple[str, ...],
@@ -93,6 +102,9 @@ def run_update(
     """Resolve, guard, and rewrite. Raise PinError before any write on a failure."""
     old_lock = read_lock(root)
     old_pins = pins_from_lock(old_lock)
+    lock_path = root / LOCK_NAME
+    lock_text = lock_path.read_text(encoding="utf-8")
+    document = tomlkit.parse(lock_text)
     new_lock = old_lock
     outcomes: list[Outcome] = []
     for component in ALL_COMPONENTS:
@@ -104,7 +116,9 @@ def run_update(
             )
         else:
             state = RESOLVERS[component](fetch)
-        trial = apply_state(old_lock, component, state)
+        trial_document = tomlkit.parse(lock_text)
+        apply_state(trial_document, component, state)
+        trial = _typed_lock(trial_document, root)
         before = _describe(component, old_pins)
         after = _describe(component, pins_from_lock(trial))
         if before == after and trial == old_lock:
@@ -115,14 +129,15 @@ def run_update(
             if reason is not None:
                 outcomes.append(Outcome(component, before, before, "kept", reason))
                 continue
-        new_lock = apply_state(new_lock, component, state)
+        apply_state(document, component, state)
+        new_lock = _typed_lock(document, root)
         outcomes.append(Outcome(component, before, after, "updated"))
 
     new_pins = pins_from_lock(new_lock)
     changes, _ = plan_rewrites(root, old_pins, new_pins, allowlist)
-    lock_text = serialize_lock(new_lock)
-    if lock_text != (root / LOCK_NAME).read_text(encoding="utf-8"):
-        changes[root / LOCK_NAME] = lock_text
+    new_text = tomlkit.dumps(document)
+    if new_text != lock_text:
+        changes[lock_path] = new_text
     if not dry_run:
         for path, text in changes.items():
             path.write_text(text, encoding="utf-8")
@@ -195,7 +210,7 @@ def run_export(*, check: bool) -> int:
         error("wine-build-new/lock.json is stale; run `just pins export`")
         return 1
     else:
-        success("wine-build-new/lock.json matches runtime.lock.json")
+        success("wine-build-new/lock.json matches runtime.lock.toml")
     return 0
 
 
@@ -279,7 +294,7 @@ def _build_app(fetch: Fetch = github_fetch) -> typer.Typer:
             error(problem)
         if problems:
             raise typer.Exit(1)
-        success("All pin mentions agree with runtime.lock.json.")
+        success("All pin mentions agree with runtime.lock.toml.")
 
     @app.command("export")
     def cmd_export(
