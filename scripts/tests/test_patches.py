@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
 
-import json
 import re
+import tomllib
 from pathlib import Path
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
@@ -28,7 +28,7 @@ LANE = "rosetta-x86_64"
 
 
 def _wine_patches() -> list[dict]:
-    lock = json.loads((REPOSITORY_ROOT / "runtime.lock.json").read_text("utf-8"))
+    lock = tomllib.loads((REPOSITORY_ROOT / "runtime.lock.toml").read_text("utf-8"))
     return [
         patch
         for patch in lock["patches"]

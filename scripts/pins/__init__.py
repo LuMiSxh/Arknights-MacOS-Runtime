@@ -9,11 +9,10 @@ checks and rewrites each mention of a pin. `cli` holds the commands:
 
 from pathlib import Path
 
-from scripts.lock.model import Lock, LockError
+from scripts.lock.model import LOCK_NAME, Lock, LockError
 from scripts.lock.parse import load_lock
 
 ROOT = Path(__file__).resolve().parents[2]
-LOCK_NAME = "runtime.lock.json"
 SHORT_LENGTH = 7
 
 

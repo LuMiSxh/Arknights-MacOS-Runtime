@@ -1,14 +1,14 @@
 # SPDX-License-Identifier: MPL-2.0
 
-import json
 import re
+import tomllib
 import unittest
 from pathlib import Path
 
 from scripts.lanes.x86_64 import WINE_OVERLAY_ARTIFACTS
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
-LOCK_PATH = REPOSITORY_ROOT / "runtime.lock.json"
+LOCK_PATH = REPOSITORY_ROOT / "runtime.lock.toml"
 
 # Patch module directory -> every Wine output built from it.
 MODULE_ARTIFACTS = {
@@ -32,7 +32,7 @@ LANE = "rosetta-x86_64"
 
 def _patched_modules() -> set[str]:
     """Return the dll and driver directories that the locked wine patches touch."""
-    lock = json.loads(LOCK_PATH.read_text(encoding="utf-8"))
+    lock = tomllib.loads(LOCK_PATH.read_text(encoding="utf-8"))
     modules: set[str] = set()
     for patch in lock["patches"]:
         if patch["component"] != "wine" or LANE not in patch["files"]:

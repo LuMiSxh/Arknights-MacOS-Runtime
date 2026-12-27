@@ -6,7 +6,7 @@ Wine needs the custom `x18` register ABI that macOS 26.5 added ([wine-devel anno
 
 ## Catalog and pin
 
-The lock pins one catalog release in `lanes.native-arm64.artifact` of [`runtime.lock.json`](../../runtime.lock.json). The build never writes the lock.
+The lock pins one catalog release in `lanes.native-arm64.artifact` of [`runtime.lock.toml`](../../runtime.lock.toml). The build never writes the lock.
 
 - The fetch reads the catalog URL from `ARM64_RUNTIME_CATALOG_URL`. It verifies the archive against the SHA-256 of the lock. The catalog digest and size are advisory.
 - A missing pinned release, or an archive that differs from the lock, fails the fetch. The catalog sometimes rebuilds a release under the same id. Review the new archive, then run `just pins update --only wine-arm64` ([pin rules](../updating-pins.md#pin-rules)).

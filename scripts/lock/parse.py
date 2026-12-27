@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: MPL-2.0
 
-"""Parse and validate `runtime.lock.json` into the typed model in `model.py`.
+"""Parse and validate `runtime.lock.toml` into the typed model in `model.py`.
 
 `load_lock` checks the raw shape, every pin, and every patch file hash, so callers never read
-raw JSON.
+the raw document.
 """
 
-import json
 import re
+import tomllib
 from collections.abc import Mapping
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -22,7 +22,6 @@ from scripts.lock.model import (
     Base,
     BinaryPatch,
     Download,
-    DxmtPayload,
     Interface,
     Lane,
     Launcher,
@@ -34,7 +33,6 @@ from scripts.lock.model import (
     WineBuildNewExport,
 )
 
-SCHEMA_VERSION = 4
 # Each build mode fixes its minimum macOS. The lock states it and validation rejects drift.
 BUILD_MINIMUM_MACOS = {"build": "15.0", "external": "26.5"}
 SOURCE_COMPONENTS = ("wine", "dxmt", "fex")
@@ -44,22 +42,11 @@ LANE_KEYS = frozenset(
     {"arch", "build", "minimumMacOS", "sources", "interface", "base", "artifact"}
 )
 INTERFACE_KEYS = frozenset(
-    {
-        "executables",
-        "requiredFiles",
-        "macDriver",
-        "launcher",
-        "dxmt",
-        "features",
-    }
+    {"executables", "requiredFiles", "launcher", "dxmtLibraries"}
 )
 BINARY_PATCH_KEYS = frozenset(
     {"id", "path", "offset", "before", "after", "sha256Before", "sha256After", "source"}
 )
-FEATURE_KEYS = frozenset(
-    {"hardwareCursor", "metalFXSpatialUpscaling", "nativeFullscreenSpace"}
-)
-DXMT_DESTINATIONS = {"x64": "system32"}
 LANE_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 HASH_PATTERN = re.compile(r"[0-9a-f]{64}")
 COMMIT_PATTERN = re.compile(r"[0-9a-f]{40}")
@@ -185,6 +172,8 @@ def _base(value: Any, context: str) -> Base:
         )
         for name in BASE_PROVENANCE
     }
+    if provenance["moltenvk"].version is None:
+        raise LockError(f"{context}.provenance.moltenvk is missing version")
     return Base(download, recipe, provenance)
 
 
@@ -250,42 +239,17 @@ def _artifact(
     )
 
 
-def _features(value: Any, context: str) -> Mapping[str, bool]:
-    features = _mapping(value, context)
-    if set(features) != FEATURE_KEYS:
-        raise LockError(f"{context} must contain exactly the runtime features")
-    for key in sorted(FEATURE_KEYS):
-        if type(features[key]) is not bool:
-            raise LockError(f"{context}.{key} must be a boolean")
-    return features
-
-
 def _interface(value: Any, context: str) -> Interface:
     mapping = _mapping(value, context)
     _exact_keys(mapping, INTERFACE_KEYS, context)
     launcher = _mapping(_required(mapping, "launcher", context), f"{context}.launcher")
     _exact_keys(launcher, frozenset({"path", "target"}), f"{context}.launcher")
-    dxmt = _mapping(_required(mapping, "dxmt", context), f"{context}.dxmt")
-    _exact_keys(
-        dxmt,
-        frozenset({"payloadDirectory", "destinations", "libraries"}),
-        f"{context}.dxmt",
-    )
-    destinations = _mapping(
-        _required(dxmt, "destinations", f"{context}.dxmt"),
-        f"{context}.dxmt.destinations",
-    )
-    if destinations != DXMT_DESTINATIONS:
-        raise LockError(f"{context}.dxmt.destinations must be {DXMT_DESTINATIONS}")
     return Interface(
         executables=_runtime_paths(
             _required(mapping, "executables", context), f"{context}.executables"
         ),
         required_files=_runtime_paths(
             _required(mapping, "requiredFiles", context), f"{context}.requiredFiles"
-        ),
-        mac_driver=_runtime_path(
-            _required(mapping, "macDriver", context), f"{context}.macDriver"
         ),
         launcher=Launcher(
             _runtime_path(
@@ -294,19 +258,8 @@ def _interface(value: Any, context: str) -> Interface:
             ),
             _string(launcher, "target", f"{context}.launcher"),
         ),
-        dxmt=DxmtPayload(
-            _runtime_path(
-                _required(dxmt, "payloadDirectory", f"{context}.dxmt"),
-                f"{context}.dxmt.payloadDirectory",
-            ),
-            DXMT_DESTINATIONS,
-            _file_names(
-                _required(dxmt, "libraries", f"{context}.dxmt"),
-                f"{context}.dxmt.libraries",
-            ),
-        ),
-        features=_features(
-            _required(mapping, "features", context), f"{context}.features"
+        dxmt_libraries=_file_names(
+            _required(mapping, "dxmtLibraries", context), f"{context}.dxmtLibraries"
         ),
     )
 
@@ -443,9 +396,9 @@ def _patches(
         if (component, number) in numbers:
             raise LockError(f"duplicate {component} patch number: {number}")
         numbers.add((component, number))
-        gate = _required(mapping, "gate", context)
+        gate = mapping.get("gate")
         if gate is not None and not isinstance(gate, str):
-            raise LockError(f"{context}.gate must be a string or null")
+            raise LockError(f"{context}.gate must be a string")
         default = _required(mapping, "default", context)
         if not isinstance(default, bool):
             raise LockError(f"{context}.default must be a boolean")
@@ -512,15 +465,9 @@ def _export(
 def parse_lock(
     raw: Any, *, repository_root: Path = ROOT, verify_files: bool = True
 ) -> Lock:
-    """Validate a decoded lock object into typed values."""
+    """Validate a decoded lock document into typed values."""
     document = _mapping(raw, "lock")
-    if document.get("schemaVersion") != SCHEMA_VERSION:
-        raise LockError(f"schemaVersion must be {SCHEMA_VERSION}")
-    _exact_keys(
-        document,
-        frozenset({"schemaVersion", "shared", "lanes", "patches", "export"}),
-        "lock",
-    )
+    _exact_keys(document, frozenset({"shared", "lanes", "patches", "export"}), "lock")
 
     shared = _mapping(_required(document, "shared", "lock"), "shared")
     _exact_keys(shared, frozenset({"toolchain", "nixpkgs"}), "shared")
@@ -563,7 +510,7 @@ def load_lock(
 ) -> Lock:
     """Read and validate the lock. Patch files are read from `repository_root`."""
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as error:
+        raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
         raise LockError(f"cannot read {path}: {error}") from error
     return parse_lock(raw, repository_root=repository_root, verify_files=verify_files)

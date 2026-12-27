@@ -9,7 +9,7 @@ This repository builds the Wine and DXMT runtime that Arknights Client installs.
 - Release validation requires a clean build of every component. Overlay candidates are never release-eligible.
 
 ```text
-runtime.lock.json -> verified source checkouts -> ordered patches
+runtime.lock.toml -> verified source checkouts -> ordered patches
                   -> component builds -> overlay or clean tree
                   -> structural report -> artifact
 ```
@@ -39,7 +39,7 @@ Each patch parses only its own `LMISXH_AKMOCL_*` gate. The [Wine patch table](..
 
 ## Runtime lock
 
-`runtime.lock.json` is schema 4. The package `scripts/lock/` loads, validates, and serializes it. Only `scripts/release/fingerprint.py` and `scripts/release/provenance.py` read the raw JSON, because they hash and record its exact content. The file has four parts:
+`runtime.lock.toml` is the runtime lock. The package `scripts/lock/` loads and validates it. `just pins update` changes only the pin values, so comments and layout stay. `scripts/release/fingerprint.py` and `scripts/release/provenance.py` read the parsed document without the typed model, because they hash and record its values. A comment does not change a lane fingerprint. The file has four parts:
 
 - `shared`: the llvm-mingw toolchain and the nixpkgs pin that every lane uses.
 - `lanes`: one entry per lane, with its build mode, minimum macOS, pinned sources, and interface. A `build` lane pins a `base` archive. An `external` lane pins an `artifact`.

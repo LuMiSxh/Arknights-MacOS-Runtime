@@ -17,7 +17,7 @@ from scripts.lanes.arm64_external import (
     _extract_archive,
     fetch_selected_release,
 )
-from scripts.lock.model import Artifact, DxmtPayload, Interface, Lane, Launcher
+from scripts.lock.model import Artifact, Interface, Lane, Launcher
 
 RELEASE_ID = "wine-11-18-arm64-v5"
 
@@ -46,12 +46,8 @@ def _interface() -> Interface:
     return Interface(
         executables=("bin/wine64",),
         required_files=(),
-        mac_driver="lib/wine/aarch64-unix/winemac.so",
         launcher=Launcher("bin/Arknights", "wine64"),
-        dxmt=DxmtPayload(
-            "DXMT", {"x64": "system32"}, ("d3d10core.dll", "d3d11.dll", "dxgi.dll")
-        ),
-        features={},
+        dxmt_libraries=("d3d10core.dll", "d3d11.dll", "dxgi.dll"),
     )
 
 

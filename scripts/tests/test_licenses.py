@@ -23,7 +23,7 @@ from scripts.release.licenses import (
 )
 
 ROOT = Path(__file__).resolve().parents[2]
-LOCK = load_lock(ROOT / "runtime.lock.json", repository_root=ROOT)
+LOCK = load_lock(ROOT / "runtime.lock.toml", repository_root=ROOT)
 INVENTORY = (
     "component\trole\tsource\n"
     "WineCX/Wine\tWindows compatibility runtime\tlock\n"
@@ -103,6 +103,7 @@ class LicenseAssemblyTests(unittest.TestCase):
             archive_index = json.loads(
                 (output / ARCHIVE_LICENSES_DIRECTORY / "index.json").read_text("utf-8")
             )
+            self.assertEqual(archive_index["schemaVersion"], 1)
             names = {item["name"] for item in archive_index["components"]}
             self.assertIn("FEX", names)
             self.assertNotIn("MoltenVK", names)

@@ -3,7 +3,7 @@
 """The native-arm64 lane: Wine from the external catalog and DXMT built for ARM64EC.
 
 The catalog URL comes from `ARM64_RUNTIME_CATALOG_URL` and is never printed.
-The build fetches exactly the catalog release that `runtime.lock.json` pins.
+The build fetches exactly the catalog release that `runtime.lock.toml` pins.
 """
 
 import shutil
@@ -22,7 +22,7 @@ from scripts.lanes.arm64_dxmt import build_dxmt_arm64
 from scripts.lanes.arm64_external import fetch_target, require_external_lock
 from scripts.lanes.inventory import write_inventory
 from scripts.lanes.package import package_runtime
-from scripts.lock.model import LOCK_PATH, STAGED_WINE
+from scripts.lock.model import LOCK_NAME, LOCK_PATH, STAGED_WINE
 from scripts.lock.parse import load_lock
 from scripts.lock.sources import BUILD_ROOT
 
@@ -39,7 +39,7 @@ TARGET = Target(
 SOURCE_REPOSITORY_MEMBERS = (
     "wine-build-new",
     "patches/dxmt",
-    "runtime.lock.json",
+    LOCK_NAME,
     "docs/arm/README.md",
 )
 

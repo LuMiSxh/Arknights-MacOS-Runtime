@@ -1,6 +1,6 @@
 # Patch registry
 
-This page records what each patch does, how its gate behaves, how to check it, and when to drop it. [`runtime.lock.json`](../runtime.lock.json) holds the ordered machine-readable registry, and each lock entry names the lanes that carry the patch. The [Wine patch table](../patches/wine/README.md) owns numbers and the gate rule. The [DXMT table](../patches/dxmt/README.md) lists the DXMT patches. Sources and authors are in the [Wine](../patches/wine/provenance.md) and [DXMT](../patches/dxmt/provenance.md) provenance files, and [`wine-build-new/provenance.md`](../wine-build-new/provenance.md) covers the ARM-only copies.
+This page records what each patch does, how its gate behaves, how to check it, and when to drop it. [`runtime.lock.toml`](../runtime.lock.toml) holds the ordered machine-readable registry, and each lock entry names the lanes that carry the patch. The [Wine patch table](../patches/wine/README.md) owns numbers and the gate rule. The [DXMT table](../patches/dxmt/README.md) lists the DXMT patches. Sources and authors are in the [Wine](../patches/wine/provenance.md) and [DXMT](../patches/dxmt/provenance.md) provenance files, and [`wine-build-new/provenance.md`](../wine-build-new/provenance.md) covers the ARM-only copies.
 
 The entries document provenance. They do not replace the corresponding-source, notice, and redistribution review that a runtime binary requires.
 

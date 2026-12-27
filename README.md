@@ -23,7 +23,7 @@ This repository owns the WineCX, DXMT, dependency, and patch inputs of the runti
 - The `rosetta-x86_64` lane uses dappermint runtime <!-- pin:base.version -->4.7.3<!-- /pin --> with WineCX <!-- pin:wine.version -->11.17<!-- /pin -->. It builds Wine and DXMT from patched source and takes MoltenVK from the pinned base archive.
 - The `native-arm64` lane ships an external Wine tree from [wine-build-new](https://github.com/riverfog7/wine-build-new) and builds DXMT for ARM64EC. It requires macOS 26.5 or newer.
 - Commits or SHA-256 hashes pin every input. The release provenance records the unpinned macOS host tools.
-- [`runtime.lock.json`](runtime.lock.json) is the source of truth for pins, patch order, and deployment targets.
+- [`runtime.lock.toml`](runtime.lock.toml) is the source of truth for pins, patch order, and deployment targets.
 
 ## Build
 

@@ -1,13 +1,14 @@
 # SPDX-License-Identifier: MPL-2.0
 
-"""Write the per-architecture runtime manifests and the release `SHA256SUMS`.
+"""Write the runtime manifest `runtime.json` and the release `SHA256SUMS`.
 
-Run this last, after the deltas exist. A manifest tells the client everything it needs to
-install one architecture: the archive, the deltas, the interface, the component versions,
-and the provenance. `docs/runtime-format.md` documents the shape.
+Run this last, after the deltas exist. The manifest tells the client what to download for
+each lane: the archive, the deltas, and the component versions. `docs/runtime-format.md`
+is the contract.
 """
 
 import json
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -16,179 +17,177 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    StrictBool,
     StrictInt,
     StrictStr,
     ValidationError,
 )
 
-from scripts.lanes import manifest_name
+from scripts.lanes import (
+    MANIFEST_NAME,
+    REQUIRED_TARGETS,
+    delta_archive_name,
+    release_tag,
+)
 from scripts.lib.artifact import ArtifactError, sha256, write_checksums
 from scripts.lib.console import error, info, make_app, run_app, success
 from scripts.lock.model import LOCK_PATH, Lock, LockError
 from scripts.lock.parse import load_lock
-from scripts.lock.serialize import interface_to_dict
 from scripts.release.fingerprint import lane_fingerprint
+from scripts.release.verify import ReleaseValidationError, normalize_version
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 5
 BUILD_REPOSITORY = "https://github.com/LuMiSxh/Arknights-MacOS-Runtime"
 # The release notes are the release body, not an asset.
 NOT_ASSETS = ("RELEASE-NOTES.md",)
 
-SHA256_PATTERN = r"^[0-9a-f]{64}$"
-type Sha256 = Annotated[StrictStr, Field(pattern=SHA256_PATTERN)]
 type NonEmptyStr = Annotated[StrictStr, Field(min_length=1)]
+type Sha256 = Annotated[StrictStr, Field(pattern=r"^[0-9a-f]{64}$")]
+type Commit = Annotated[StrictStr, Field(pattern=r"^[0-9a-f]{40}$")]
+type HttpsUrl = Annotated[StrictStr, Field(pattern=r"^https://\S+$")]
 
 
 class ManifestError(ValueError):
     """The release files cannot form a manifest."""
 
 
-class ArchiveRecord(BaseModel):
+class _Record(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)
 
-    name: NonEmptyStr
+
+class ArchiveRecord(_Record):
+    url: HttpsUrl
     sha256: Sha256
-    size_bytes: Annotated[StrictInt, Field(ge=0, alias="sizeBytes")]
+    size_bytes: Annotated[StrictInt, Field(gt=0, alias="sizeBytes")]
 
 
-class DeltaRecord(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)
-
+class DeltaRecord(_Record):
     from_version: NonEmptyStr = Field(alias="from")
-    name: NonEmptyStr
+    url: HttpsUrl
     sha256: Sha256
-    size_bytes: Annotated[StrictInt, Field(ge=0, alias="sizeBytes")]
+    size_bytes: Annotated[StrictInt, Field(gt=0, alias="sizeBytes")]
 
 
-class LauncherInterface(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    path: NonEmptyStr
-    target: NonEmptyStr
-
-
-class DxmtInterface(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)
-
-    payload_directory: NonEmptyStr = Field(alias="payloadDirectory")
-    destinations: dict[NonEmptyStr, NonEmptyStr]
-    libraries: list[NonEmptyStr]
-
-
-class RuntimeFeatures(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)
-
-    hardware_cursor: StrictBool = Field(alias="hardwareCursor")
-    metalfx_spatial_upscaling: StrictBool = Field(alias="metalFXSpatialUpscaling")
-    native_fullscreen_space: StrictBool = Field(alias="nativeFullscreenSpace")
-
-
-class RuntimeInterface(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)
-
-    executables: list[NonEmptyStr]
-    required_files: list[NonEmptyStr] = Field(alias="requiredFiles")
-    mac_driver: NonEmptyStr = Field(alias="macDriver")
-    launcher: LauncherInterface
-    dxmt: DxmtInterface
-    features: RuntimeFeatures
-
-
-class RuntimeReleaseManifest(BaseModel):
-    """Validated wire contract of `runtime-<arch>.json`."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)
-
-    schema_version: Literal[1] = Field(alias="schemaVersion")
-    arch: Literal["x86_64", "arm64"]
+class ComponentRecord(_Record):
     version: NonEmptyStr
-    minimum_macos: NonEmptyStr = Field(alias="minimumMacOS")
+    repository: HttpsUrl
+    commit: Commit
+
+
+class Components(_Record):
+    wine: ComponentRecord
+    dxmt: ComponentRecord
+
+
+class RosettaComponents(Components):
+    moltenvk: ComponentRecord
+
+
+class LaneRecord[C: Components](_Record):
+    minimum_macos: Annotated[
+        StrictStr, Field(pattern=r"^[0-9]+\.[0-9]+$", alias="minimumMacOS")
+    ]
     archive: ArchiveRecord
     deltas: list[DeltaRecord]
-    interface: RuntimeInterface
-    components: dict[NonEmptyStr, NonEmptyStr]
-    provenance: dict[NonEmptyStr, NonEmptyStr]
+    components: C
 
 
-def _repository(url: str) -> str:
-    return url.removesuffix(".git")
+class LaneRecords(_Record):
+    x86_64: LaneRecord[RosettaComponents]
+    arm64: LaneRecord[Components]
 
 
-def delta_records(dist: Path, arch: str) -> list[dict[str, Any]]:
-    """Return one record per delta archive of `arch` in `dist`, sorted by source version."""
-    prefix, suffix = f"runtime-{arch}-from-", ".delta.tar.xz"
-    records = []
-    for path in sorted(dist.glob(f"{prefix}*{suffix}")):
-        records.append(
-            {
-                "from": path.name.removeprefix(prefix).removesuffix(suffix),
-                "name": path.name,
-                "sha256": sha256(path),
-                "sizeBytes": path.stat().st_size,
-            }
-        )
-    return records
+class RuntimeReleaseManifest(_Record):
+    """Validated wire contract of `runtime.json`."""
+
+    schema_version: Literal[5] = Field(alias="schemaVersion")
+    version: NonEmptyStr
+    lanes: LaneRecords
 
 
-def _provenance(fragment: dict[str, Any], lock: Lock) -> dict[str, str]:
-    """Return the flat provenance keys that the client stores per lane."""
-    lane = lock.lane(fragment["target"])
-    provenance = {
-        "buildRepository": BUILD_REPOSITORY,
-        "buildCommit": fragment["buildCommit"],
+def asset_url(version: str, name: str) -> str:
+    """Return the download URL of one asset of the release `version`."""
+    return f"{BUILD_REPOSITORY}/releases/download/{release_tag(version)}/{name}"
+
+
+def delta_records(dist: Path, arch: str, version: str) -> list[dict[str, Any]]:
+    """Return one record per delta archive of `arch` in `dist`, sorted by file name."""
+    prefix, suffix = delta_archive_name(arch, "*").split("*")
+    return [
+        {
+            "from": path.name.removeprefix(prefix).removesuffix(suffix),
+            "url": asset_url(version, path.name),
+            "sha256": sha256(path),
+            "sizeBytes": path.stat().st_size,
+        }
+        for path in sorted(dist.glob(delta_archive_name(arch, "*")))
+    ]
+
+
+def _component(pin: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the manifest keys that `pin` has; validation reports the missing ones."""
+    record = {
+        key: pin[key] for key in ("version", "repository", "commit") if key in pin
     }
-    external = fragment["wine"].get("externalBuild")
-    if external is not None:
-        provenance["externalBuildRepository"] = external["repository"]
-        provenance["externalBuildCommit"] = external["commit"]
-    for name in ("wine", "dxmt"):
-        provenance[f"{name}Repository"] = _repository(fragment[name]["repository"])
-        provenance[f"{name}Commit"] = fragment[name]["commit"]
+    if isinstance(record.get("repository"), str):
+        record["repository"] = record["repository"].removesuffix(".git")
+    return record
+
+
+def _lane_record(
+    fragment: Mapping[str, Any], deltas: list[dict[str, Any]], lock: Lock
+) -> dict[str, Any]:
+    lane = lock.lane(fragment["target"])
+    archive = fragment["runtimeArchive"]
+    components = {name: _component(fragment[name]) for name in ("wine", "dxmt")}
     if lane.base is not None:
         moltenvk = lane.base.provenance["moltenvk"]
-        provenance["moltenvkRepository"] = _repository(moltenvk.repository)
-        provenance["moltenvkCommit"] = moltenvk.commit
-        provenance["nixpkgsRepository"] = _repository(lock.nixpkgs.repository)
-        provenance["nixpkgsCommit"] = lock.nixpkgs.commit
-        provenance["baseRecipeRepository"] = _repository(lane.base.recipe.repository)
-        provenance["baseRecipeCommit"] = lane.base.recipe.commit
-        provenance["baseArchiveUrl"] = lane.base.download.url
-        provenance["baseArchiveSha256"] = lane.base.download.sha256
-    return provenance
+        components["moltenvk"] = _component(
+            {
+                "version": moltenvk.version,
+                "repository": moltenvk.repository,
+                "commit": moltenvk.commit,
+            }
+        )
+    return {
+        "minimumMacOS": lane.minimum_macos,
+        "archive": {
+            "url": asset_url(fragment["version"], archive["name"]),
+            "sha256": archive["sha256"],
+            "sizeBytes": archive["sizeBytes"],
+        },
+        "deltas": deltas,
+        "components": components,
+    }
 
 
 def build_manifest(
-    fragment: dict[str, Any],
-    deltas: list[dict[str, Any]],
-    lock: Lock,
+    fragments: Sequence[Mapping[str, Any]], dist: Path, lock: Lock
 ) -> dict[str, Any]:
-    """Return the validated manifest of one lane from its provenance fragment and lock."""
-    target = fragment["target"]
-    lane = lock.lane(target)
-    components = {
-        name: fragment[name]["version"]
-        for name in ("wine", "dxmt")
-        if fragment[name].get("version")
-    }
+    """Return the validated manifest of the release that `fragments` describe."""
+    targets = sorted(fragment["target"] for fragment in fragments)
+    if targets != sorted(REQUIRED_TARGETS):
+        raise ManifestError(
+            f"the manifest needs one fragment per lane {sorted(REQUIRED_TARGETS)}, "
+            f"got {targets}"
+        )
+    versions = {fragment["version"] for fragment in fragments}
+    if len(versions) != 1:
+        raise ManifestError(f"the lanes disagree on the version: {sorted(versions)}")
+    version = normalize_version(versions.pop())
     raw = {
         "schemaVersion": SCHEMA_VERSION,
-        "arch": fragment["arch"],
-        "version": fragment["version"],
-        "minimumMacOS": lane.minimum_macos,
-        "archive": {
-            key: fragment["runtimeArchive"][key]
-            for key in ("name", "sha256", "sizeBytes")
+        "version": version,
+        "lanes": {
+            fragment["arch"]: _lane_record(
+                fragment, delta_records(dist, fragment["arch"], version), lock
+            )
+            for fragment in fragments
         },
-        "deltas": deltas,
-        "interface": interface_to_dict(lane.interface),
-        "components": components,
-        "provenance": _provenance(fragment, lock),
     }
     try:
         validated = RuntimeReleaseManifest.model_validate(raw)
     except ValidationError as problem:
-        raise ManifestError(f"invalid manifest for {target}: {problem}") from problem
+        raise ManifestError(f"invalid manifest: {problem}") from problem
     return validated.model_dump(by_alias=True)
 
 
@@ -210,29 +209,27 @@ def _check_fragment_lock(fragment: dict[str, Any], lock_path: Path) -> None:
         )
 
 
-def write_manifests(dist: Path, lock_path: Path = LOCK_PATH) -> list[Path]:
-    """Write `runtime-<arch>.json` for every runtime that `provenance.json` lists."""
+def write_manifest(dist: Path, lock_path: Path = LOCK_PATH) -> Path:
+    """Write `runtime.json` for the lanes that `provenance.json` lists."""
     try:
         provenance = json.loads((dist / "provenance.json").read_text(encoding="utf-8"))
         lock = load_lock(lock_path)
     except (OSError, ValueError) as problem:
         raise ManifestError(f"cannot read the release inputs: {problem}") from problem
-    paths = []
-    for fragment in provenance["runtimes"]:
+    fragments = provenance["runtimes"]
+    for fragment in fragments:
         _check_fragment_lock(fragment, lock_path)
-        arch = fragment["arch"]
-        manifest = build_manifest(fragment, delta_records(dist, arch), lock)
-        path = dist / manifest_name(arch)
-        path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-        paths.append(path)
-    return paths
+    manifest = build_manifest(fragments, dist, lock)
+    path = dist / MANIFEST_NAME
+    path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    return path
 
 
-def finalize(dist: Path, lock_path: Path = LOCK_PATH) -> list[Path]:
-    """Write the manifests, then `SHA256SUMS` over every asset in `dist`."""
-    manifests = write_manifests(dist, lock_path)
+def finalize(dist: Path, lock_path: Path = LOCK_PATH) -> Path:
+    """Write the manifest, then `SHA256SUMS` over every asset in `dist`."""
+    manifest = write_manifest(dist, lock_path)
     write_checksums(dist, exclude=NOT_ASSETS)
-    return manifests
+    return manifest
 
 
 app = make_app(__doc__)
@@ -243,12 +240,17 @@ def cmd_manifest(
     dist: Annotated[Path, typer.Option("--dist", help="Combined release directory.")],
 ) -> None:
     try:
-        manifests = finalize(dist)
-    except (ManifestError, LockError, ArtifactError, OSError) as problem:
+        manifest = finalize(dist)
+    except (
+        ManifestError,
+        ReleaseValidationError,
+        LockError,
+        ArtifactError,
+        OSError,
+    ) as problem:
         error(str(problem))
         raise typer.Exit(1) from problem
-    for path in manifests:
-        info(f"wrote {path.name}")
+    info(f"wrote {manifest.name}")
     success("wrote SHA256SUMS")
 
 

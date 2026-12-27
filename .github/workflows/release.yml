@@ -147,16 +147,16 @@ jobs:
               uses: actions/cache@v6.1.0
               with:
                   path: ${{ github.workspace }}/.ccache
-                  key: ${{ runner.os }}-${{ runner.arch }}-ccache-x86_64-${{ hashFiles('runtime.lock.json') }}-${{ github.sha }}
+                  key: ${{ runner.os }}-${{ runner.arch }}-ccache-x86_64-${{ hashFiles('runtime.lock.toml') }}-${{ github.sha }}
                   restore-keys: |
-                      ${{ runner.os }}-${{ runner.arch }}-ccache-x86_64-${{ hashFiles('runtime.lock.json') }}-
+                      ${{ runner.os }}-${{ runner.arch }}-ccache-x86_64-${{ hashFiles('runtime.lock.toml') }}-
                       ${{ runner.os }}-${{ runner.arch }}-ccache-x86_64-
 
             - name: Restore downloaded sources
               uses: actions/cache@v6.1.0
               with:
                   path: ${{ github.workspace }}/.build/downloads
-                  key: ${{ runner.os }}-${{ runner.arch }}-downloads-${{ hashFiles('runtime.lock.json') }}
+                  key: ${{ runner.os }}-${{ runner.arch }}-downloads-${{ hashFiles('runtime.lock.toml') }}
                   restore-keys: |
                       ${{ runner.os }}-${{ runner.arch }}-downloads-
 
@@ -433,9 +433,9 @@ jobs:
               uses: actions/cache@v6.1.0
               with:
                   path: ${{ github.workspace }}/.ccache
-                  key: ${{ runner.os }}-${{ runner.arch }}-ccache-arm64-${{ hashFiles('runtime.lock.json') }}-${{ github.sha }}
+                  key: ${{ runner.os }}-${{ runner.arch }}-ccache-arm64-${{ hashFiles('runtime.lock.toml') }}-${{ github.sha }}
                   restore-keys: |
-                      ${{ runner.os }}-${{ runner.arch }}-ccache-arm64-${{ hashFiles('runtime.lock.json') }}-
+                      ${{ runner.os }}-${{ runner.arch }}-ccache-arm64-${{ hashFiles('runtime.lock.toml') }}-
                       ${{ runner.os }}-${{ runner.arch }}-ccache-arm64-
 
             - name: Restore pinned sources
@@ -444,15 +444,15 @@ jobs:
                   path: |
                       ${{ github.workspace }}/.build/arm64/wine-build-source
                       ${{ github.workspace }}/.build/arm64/dxmt-source
-                  key: ${{ runner.os }}-${{ runner.arch }}-arm64-sources-${{ hashFiles('runtime.lock.json') }}
+                  key: ${{ runner.os }}-${{ runner.arch }}-arm64-sources-${{ hashFiles('runtime.lock.toml') }}
 
             - name: Restore the llvm-mingw archive
               uses: actions/cache@v6.1.0
               with:
                   path: ${{ github.workspace }}/.build/toolchains/llvm-mingw.tar.xz
-                  key: ${{ runner.os }}-${{ runner.arch }}-arm64-toolchain-${{ hashFiles('runtime.lock.json') }}
+                  key: ${{ runner.os }}-${{ runner.arch }}-arm64-toolchain-${{ hashFiles('runtime.lock.toml') }}
                   restore-keys: |
-                      ${{ runner.os }}-${{ runner.arch }}-arm64-toolchain-${{ hashFiles('runtime.lock.json') }}-
+                      ${{ runner.os }}-${{ runner.arch }}-arm64-toolchain-${{ hashFiles('runtime.lock.toml') }}-
                       ${{ runner.os }}-${{ runner.arch }}-arm64-toolchain-
 
             - name: Install llvm-mingw
@@ -760,7 +760,7 @@ jobs:
                   merge-multiple: true
                   path: ${{ runner.temp }}/deltas
 
-            - name: Combine lane outputs, manifests, and checksums
+            - name: Combine lane outputs, the manifest, and checksums
               shell: bash
               env:
                   VERSION: ${{ inputs.version }}

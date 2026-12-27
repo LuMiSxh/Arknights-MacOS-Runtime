@@ -19,7 +19,7 @@ from pathlib import Path, PurePosixPath
 from scripts.build_common import NATIVE_ARM64_TARGET, ROOT, clear_dos_stub
 from scripts.lib.artifact import sha256
 from scripts.lib.console import info
-from scripts.lock.model import BinaryPatch, Interface
+from scripts.lock.model import STAGED_DXMT, BinaryPatch, Interface
 from scripts.release.licenses import generate
 
 _WINDOWS_DRIVE = re.compile(r"^[A-Za-z]:")
@@ -162,9 +162,9 @@ def assemble(
         dxmt_root / "aarch64-windows" / "winemetal.dll", windows / "winemetal.dll"
     )
 
-    payload = output / interface.dxmt.directory / "x64"
+    payload = output / STAGED_DXMT
     payload.mkdir(parents=True)
-    for name in interface.dxmt.libraries:
+    for name in interface.dxmt_libraries:
         source = dxmt_root / "aarch64-windows" / name
         # Replace any upstream builtin DXMT DLL so Wine's builtin directory matches
         # the locally built `winemetal.so`, keeping the Wine builtin DOS stub there.

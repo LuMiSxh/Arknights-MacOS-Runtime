@@ -35,7 +35,7 @@ fix:
     {{ just }} format
     {{ just }} check
 
-# Validate runtime.lock.json and its patch hashes.
+# Validate runtime.lock.toml and its patch hashes.
 [group('Checks')]
 validate:
     {{ uv }} -m scripts lock validate
@@ -75,7 +75,7 @@ build lane="rosetta-x86_64" version="0.0.0-dev" mode="candidate":
 combine version +inputs:
     args=(); for dir in {{ inputs }}; do args+=(--input "$dir"); done; {{ uv }} -m scripts release combine --version "{{ version }}" --output .build/release "${args[@]}"
 
-# Write delta archives, runtime manifests, and SHA256SUMS into a combined release directory.
+# Write delta archives, the runtime manifest, and SHA256SUMS into a combined release directory.
 [group('Release')]
 deltas version dist:
     {{ uv_deltas }} -m scripts release deltas --version "{{ version }}" --dist "{{ dist }}"
